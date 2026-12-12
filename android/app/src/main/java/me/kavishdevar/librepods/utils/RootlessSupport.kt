@@ -22,11 +22,12 @@ import android.content.SharedPreferences
 import android.os.Build
 import androidx.core.content.edit
 
-fun isSupported(sharedPreferences: SharedPreferences): Boolean {
+/**
+ * Checks whether the current Android OS/device natively supports unhooked L2CAP
+ * connections for genuine Apple AirPods without Xposed/Root.
+ */
+fun isNativeL2capEnvironmentSupported(): Boolean {
     if (Build.VERSION.SDK_INT >= 37) return true
-
-    val isBypassFlagActive = sharedPreferences.getBoolean("bypass_device_check.v2", false)
-    if (isBypassFlagActive) return true
 
     val isPixel = Build.MANUFACTURER.lowercase() == "google"
     val isOppoFamily = Build.MANUFACTURER.lowercase() in listOf("oneplus", "oppo", "realme")
@@ -37,6 +38,15 @@ fun isSupported(sharedPreferences: SharedPreferences): Boolean {
         return Build.VERSION.SDK_INT >= 36
     }
     return false
+}
+
+/**
+ * Multi-Protocol mode supports all Android devices (both rooted and non-root)
+ * by automatically falling back to non-root protocols (BLE Continuity / SPP / GATT).
+ */
+@Suppress("UNUSED_PARAMETER")
+fun isSupported(sharedPreferences: SharedPreferences): Boolean {
+    return true
 }
 
 fun bypassDeviceCheck(sharedPreferences: SharedPreferences) {

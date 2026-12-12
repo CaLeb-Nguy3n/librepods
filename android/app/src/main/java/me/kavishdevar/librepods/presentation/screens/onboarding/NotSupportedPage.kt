@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import me.kavishdevar.librepods.BuildConfig
 import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.presentation.components.AppInfoCard
 import me.kavishdevar.librepods.presentation.components.DeviceInfoCard
@@ -53,12 +52,10 @@ fun NotSupportedPage(
             )
             DeviceInfoCard()
             AppInfoCard()
-            if (!BuildConfig.PLAY_BUILD) {
-                StyledListItem(
-                    name = stringResource(R.string.bypass_compatibility_check),
-                    onClick = bypassCompatibilityCheck
-                )
-            }
+            StyledListItem(
+                name = stringResource(R.string.bypass_compatibility_check),
+                onClick = bypassCompatibilityCheck
+            )
             Spacer(modifier = Modifier)
         }
     }

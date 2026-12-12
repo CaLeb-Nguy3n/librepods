@@ -69,7 +69,11 @@ class MainActivity : ComponentActivity() {
     companion object {
         init {
             if (XposedState.isAvailable && XposedState.bluetoothScopeEnabled) {
-                System.loadLibrary("l2c_fcr_hook")
+                try {
+                    System.loadLibrary("l2c_fcr_hook")
+                } catch (t: Throwable) {
+                    Log.w("MainActivity", "Failed to load l2c_fcr_hook, continuing in non-root mode: ${t.message}")
+                }
             }
         }
     }
