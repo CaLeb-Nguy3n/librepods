@@ -68,6 +68,7 @@ fun NavigationRoot(
         Screen.Rename -> stringResource(R.string.name)
         Screen.TransparencyCustomization -> stringResource(R.string.customize_transparency_mode)
         Screen.Troubleshooting -> stringResource(R.string.troubleshooting)
+        Screen.ProtocolDebugger -> stringResource(R.string.protocol_debugger)
         Screen.UpdateHearingTest -> stringResource(R.string.update_hearing_test)
         Screen.VersionInfo -> stringResource(R.string.version)
         is Screen.CallControl -> currentScreen.action

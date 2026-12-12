@@ -50,6 +50,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,6 +96,7 @@ import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
 import me.kavishdevar.librepods.presentation.theme.MaterialTypography
 import me.kavishdevar.librepods.presentation.viewmodel.AppSettingsViewModel
+import me.kavishdevar.librepods.protocol.ProtocolMode
 import me.kavishdevar.librepods.utils.XposedState
 import java.util.concurrent.TimeUnit
 
@@ -104,6 +106,7 @@ fun AppSettingsScreen(
     viewModel: AppSettingsViewModel = viewModel(),
     navigateToPurchase: () -> Unit,
     navigateToTroubleshooting: () -> Unit,
+    navigateToProtocolDebugger: () -> Unit = {},
     navigateToOpenSourceLicenses: () -> Unit,
     navigateToReleaseNotesScreen: () -> Unit
 ) {
@@ -114,6 +117,7 @@ fun AppSettingsScreen(
     val backdrop = rememberLayerBackdrop()
 
     val contactBottomSheet = remember { mutableStateOf(false) }
+    val showProtocolModeDialog = remember { mutableStateOf(false) }
     val subjectState = remember { TextFieldState() }
     val descriptionState = remember { TextFieldState() }
     val subjectFocusRequester = remember { FocusRequester() }
@@ -192,6 +196,32 @@ fun AppSettingsScreen(
             onCheckedChange = viewModel::setm3eEnabled,
             enabled = state.isPremium
         )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        StyledList(title = stringResource(R.string.protocol_mode)) {
+            StyledListItem(
+                name = stringResource(R.string.protocol_mode),
+                description = state.protocolMode.displayName,
+                onClick = { showProtocolModeDialog.value = true }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        StyledList(title = stringResource(R.string.developer_debug)) {
+            StyledListItem(
+                name = stringResource(R.string.protocol_debugger),
+                description = stringResource(R.string.protocol_debugger_description),
+                onClick = navigateToProtocolDebugger
+            )
+            if (!BuildConfig.PLAY_BUILD) {
+                StyledListItem(
+                    name = stringResource(R.string.troubleshooting),
+                    onClick = navigateToTroubleshooting,
+                )
+            }
+        }
 
         if (state.connectionSuccessful) {
             StyledToggle(
@@ -383,16 +413,6 @@ fun AppSettingsScreen(
             )
         }
 
-        if (!BuildConfig.PLAY_BUILD) {
-            Spacer(modifier = Modifier.height(16.dp))
-            StyledList {
-                StyledListItem(
-                    name = stringResource(R.string.troubleshooting),
-                    onClick = navigateToTroubleshooting,
-                )
-            }
-        }
-
         Spacer(modifier = Modifier.height(8.dp))
 
         StyledList(title = stringResource(R.string.contact)) {
@@ -449,6 +469,55 @@ fun AppSettingsScreen(
         )
 
         Spacer(modifier = Modifier.height(bottomPadding))
+
+        if (showProtocolModeDialog.value) {
+            AlertDialog(
+                onDismissRequest = { showProtocolModeDialog.value = false },
+                title = { Text(stringResource(R.string.protocol_mode)) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        ProtocolMode.entries.forEach { mode ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        viewModel.setProtocolMode(mode)
+                                        showProtocolModeDialog.value = false
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = state.protocolMode == mode,
+                                    onClick = {
+                                        viewModel.setProtocolMode(mode)
+                                        showProtocolModeDialog.value = false
+                                    }
+                                )
+                                Column(modifier = Modifier.padding(start = 8.dp)) {
+                                    Text(
+                                        text = mode.displayName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = mode.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showProtocolModeDialog.value = false }) {
+                        Text("Close")
+                    }
+                }
+            )
+        }
 
         if (state.showCameraDialog) {
             AlertDialog(onDismissRequest = { viewModel.setShowCameraDialog(false) }, title = {

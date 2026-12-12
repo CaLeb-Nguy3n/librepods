@@ -289,4 +289,14 @@
     <string name="eq_low">Low</string>
     <string name="eq_mid">Mid</string>
     <string name="eq_high">High</string>
+    <string name="protocol_mode">Protocol Mode</string>
+    <string name="protocol_mode_description">Choose how LibrePods communicates with your earbuds</string>
+    <string name="developer_debug">Developer &amp; Debug</string>
+    <string name="protocol_debugger">Protocol Debugger</string>
+    <string name="protocol_debugger_description">Inspect live BLE 0x004C packets, SDP/GATT UUIDs, and test raw Hex commands</string>
+    <string name="non_root_banner_title">Non-Root Multi-Protocol Mode</string>
+    <string name="non_root_banner_body">Native Apple L2CAP requires Root/Xposed or Android 16+. Using non-root protocols (BLE / SPP / GATT) automatically.</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="copy_full_debug_log">Copy Full Debug Log</string>
+    <string name="debug_log_copied">Full debug log copied to clipboard</string>
 </resources>

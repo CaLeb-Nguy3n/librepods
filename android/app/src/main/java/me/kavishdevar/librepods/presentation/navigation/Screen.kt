@@ -26,6 +26,9 @@ sealed interface Screen: NavKey {
     data object Troubleshooting: Screen
 
     @Serializable
+    data object ProtocolDebugger: Screen
+
+    @Serializable
     data object HeadTracking: Screen
 
     @Serializable

@@ -88,7 +88,10 @@ import kotlin.math.roundToInt
 fun NoiseControlSettings(
     showOffListeningMode: Boolean,
     noiseControlModeValue: Int,
-    onNoiseControlModeChanged: (Int) -> Unit
+    onNoiseControlModeChanged: (Int) -> Unit,
+    showTransparency: Boolean = true,
+    showAdaptive: Boolean = true,
+    showNoiseCancellation: Boolean = true
 ) {
     when (LocalDesignSystem.current) {
         DesignSystem.Material -> {
@@ -103,28 +106,35 @@ fun NoiseControlSettings(
                     )
                 }
 
-                add(
-                    Triple(
-                        NoiseControlMode.TRANSPARENCY,
-                        R.string.transparency,
-                        R.drawable.transparency
+                if (showTransparency) {
+                    add(
+                        Triple(
+                            NoiseControlMode.TRANSPARENCY,
+                            R.string.transparency,
+                            R.drawable.transparency
+                        )
                     )
-                )
-                add(
-                    Triple(
-                        NoiseControlMode.ADAPTIVE,
-                        R.string.adaptive,
-                        R.drawable.adaptive
+                }
+                if (showAdaptive) {
+                    add(
+                        Triple(
+                            NoiseControlMode.ADAPTIVE,
+                            R.string.adaptive,
+                            R.drawable.adaptive
+                        )
                     )
-                )
-                add(
-                    Triple(
-                        NoiseControlMode.NOISE_CANCELLATION,
-                        R.string.noise_cancellation,
-                        R.drawable.noise_cancellation
+                }
+                if (showNoiseCancellation) {
+                    add(
+                        Triple(
+                            NoiseControlMode.NOISE_CANCELLATION,
+                            R.string.noise_cancellation,
+                            R.drawable.noise_cancellation
+                        )
                     )
-                )
+                }
             }
+            if (options.isEmpty()) return
 
             val selectedMode = NoiseControlMode.entries[(noiseControlModeValue - 1).coerceIn(0, NoiseControlMode.entries.lastIndex)]
 

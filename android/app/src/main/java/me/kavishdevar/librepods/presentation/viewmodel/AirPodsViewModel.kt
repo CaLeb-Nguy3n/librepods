@@ -54,7 +54,14 @@ import me.kavishdevar.librepods.data.ControlCommandRepository
 import me.kavishdevar.librepods.data.CustomEq
 import me.kavishdevar.librepods.data.StemAction
 import me.kavishdevar.librepods.data.XposedRemotePrefProvider
+import me.kavishdevar.librepods.protocol.AncMode
+import me.kavishdevar.librepods.protocol.BackendIds
+import me.kavishdevar.librepods.protocol.ConnectionStatus
+import me.kavishdevar.librepods.protocol.EarbudState
+import me.kavishdevar.librepods.protocol.backends.AppleAapStrictBackend
 import me.kavishdevar.librepods.services.AirPodsService
+import me.kavishdevar.librepods.utils.XposedState
+import me.kavishdevar.librepods.utils.isNativeL2capEnvironmentSupported
 
 @Suppress("ArrayInDataClass")
 data class AirPodsUiState(
@@ -101,7 +108,10 @@ data class AirPodsUiState(
     val connectionSuccessful: Boolean = false,
     val timeUntilFOSSPremiumExpiry: Long = 0L,
 
-    val customEq: CustomEq = CustomEq(1, 50, 50, 50) // disabled
+    val customEq: CustomEq = CustomEq(1, 50, 50, 50), // disabled
+
+    val earbudState: EarbudState = EarbudState(),
+    val showNonRootBanner: Boolean = false
 )
 
 val demoInstance = AirPodsInstance(
@@ -162,6 +172,23 @@ val demoState = AirPodsUiState(
 
     customEq = CustomEq(state = 2, low = 65, mid = 50, high = 70),
 
+    earbudState = EarbudState(
+        leftBattery = 80,
+        rightBattery = 18,
+        caseBattery = 76,
+        leftCharging = true,
+        rightCharging = true,
+        caseCharging = false,
+        ancMode = AncMode.TRANSPARENCY,
+        connectionStatus = ConnectionStatus.CONNECTED,
+        protocolName = "AAP Native",
+        backendId = BackendIds.APPLE_AAP_STRICT,
+        deviceName = demoInstance.name,
+        chipName = "Apple H2",
+        firmwareVersion = demoInstance.version3,
+        capabilities = AppleAapStrictBackend.FULL_CAPABILITIES
+    ),
+
     controlStates = mapOf(
         ControlCommandIdentifiers.CONVERSATION_DETECT_CONFIG to byteArrayOf(0x01),
         ControlCommandIdentifiers.STEM_CONFIG to byteArrayOf(0x00),
@@ -214,8 +241,55 @@ class AirPodsViewModel(
         observeATT()
         observeSharedPreferences()
         observeBilling()
+        observeProtocolManager()
         if (isDemoMode) activateDemoMode()
         isReady = true
+    }
+
+    private fun observeProtocolManager() {
+        viewModelScope.launch {
+            service.protocolManager.activeState.collect { protoState ->
+                if (isDemoMode) return@collect
+                val isNative = protoState.backendId == BackendIds.APPLE_AAP_STRICT
+                _uiState.update { current ->
+                    if (isNative) {
+                        current.copy(
+                            earbudState = protoState,
+                            isLocallyConnected = protoState.isConnected ||
+                                BluetoothConnectionManager.aacpSocket?.isConnected == true
+                        )
+                    } else if (protoState.isConnected) {
+                        val ancByte = byteArrayOf(protoState.ancMode.toAapValue().toByte())
+                        current.copy(
+                            earbudState = protoState,
+                            isLocallyConnected = true,
+                            deviceName = protoState.deviceName ?: current.deviceName,
+                            battery = protoState.toLegacyBatteryList(),
+                            ancMode = protoState.ancMode.toAapValue(),
+                            controlStates = current.controlStates +
+                                (ControlCommandIdentifiers.LISTENING_MODE to ancByte),
+                            modelName = protoState.chipName ?: protoState.protocolName,
+                            actualModel = protoState.protocolName,
+                            serialNumbers = listOf(protoState.deviceAddress ?: "", "", ""),
+                            version3 = protoState.firmwareVersion ?: "",
+                            connectionSuccessful = true
+                        )
+                    } else {
+                        current.copy(
+                            earbudState = protoState,
+                            isLocallyConnected = BluetoothConnectionManager.aacpSocket?.isConnected == true
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissNonRootBanner() {
+        if (this::sharedPreferences.isInitialized) {
+            sharedPreferences.edit { putBoolean("non_root_banner_dismissed", true) }
+        }
+        _uiState.update { it.copy(showNonRootBanner = false) }
     }
 
     private val _uiState = MutableStateFlow(AirPodsUiState())
@@ -268,11 +342,15 @@ class AirPodsViewModel(
     }
 
     override fun onCleared() {
+        if (!isReady) return
         listeners.forEach { (id, listener) ->
             controlRepo.remove(id, listener)
         }
         service.aacpManager.customEqCallback = null
-        appContext.unregisterReceiver(broadcastReceiver)
+        try {
+            appContext.unregisterReceiver(broadcastReceiver)
+        } catch (_: Exception) {
+        }
     }
 
     private fun loadName() {
@@ -389,6 +467,25 @@ class AirPodsViewModel(
     fun setControlCommandInt(
         identifier: ControlCommandIdentifiers, value: Int
     ) {
+        if (!isDemoMode &&
+            identifier == ControlCommandIdentifiers.LISTENING_MODE &&
+            this::service.isInitialized
+        ) {
+            val active = service.protocolManager.activeBackend.value
+            if (active != null && active.id != BackendIds.APPLE_AAP_STRICT) {
+                val targetAnc = AncMode.fromAapValue(value)
+                viewModelScope.launch(Dispatchers.IO) {
+                    service.protocolManager.setAncMode(targetAnc)
+                }
+                _uiState.update {
+                    it.copy(
+                        ancMode = value,
+                        controlStates = it.controlStates + (identifier to byteArrayOf(value.toByte()))
+                    )
+                }
+                return
+            }
+        }
         setControlCommandValue(identifier, byteArrayOf(value.toByte()))
     }
 
@@ -495,6 +592,10 @@ class AirPodsViewModel(
         val dynamicEndOfCharge = sharedPreferences.getBoolean("dynamic_end_of_charge", false)
 
         val connectionSuccessful = sharedPreferences.getBoolean("connection_successful", false)
+        val bannerDismissed = sharedPreferences.getBoolean("non_root_banner_dismissed", false)
+        val showBanner = !isNativeL2capEnvironmentSupported() &&
+            !XposedState.bluetoothScopeEnabled &&
+            !bannerDismissed
 
         _uiState.update {
             it.copy(
@@ -507,6 +608,7 @@ class AirPodsViewModel(
                 vendorIdHook = vendorIdHook,
                 dynamicEndOfCharge = dynamicEndOfCharge,
                 connectionSuccessful = connectionSuccessful,
+                showNonRootBanner = showBanner,
             )
         }
 

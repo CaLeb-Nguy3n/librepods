@@ -13,6 +13,9 @@ import kotlinx.coroutines.launch
 import me.kavishdevar.librepods.BuildConfig
 import me.kavishdevar.librepods.billing.BillingManager
 import me.kavishdevar.librepods.data.XposedRemotePrefProvider
+import me.kavishdevar.librepods.protocol.ProtocolManager
+import me.kavishdevar.librepods.protocol.ProtocolMode
+import me.kavishdevar.librepods.services.ServiceManager
 import kotlin.math.roundToInt
 
 data class AppSettingsUiState(
@@ -37,7 +40,8 @@ data class AppSettingsUiState(
     val showBottomSheetPopup: Boolean = true,
     val showIslandPopup: Boolean = true,
     val timeUntilFOSSPremiumExpiry: Long = 0L,
-    val m3eEnabled: Boolean = false
+    val m3eEnabled: Boolean = false,
+    val protocolMode: ProtocolMode = ProtocolMode.AUTO
 )
 
 class AppSettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -152,7 +156,13 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 connectionSuccessful = sharedPreferences.getBoolean("connection_successful", false),
                 showBottomSheetPopup = sharedPreferences.getBoolean("show_bottom_sheet_popup", true),
                 showIslandPopup = sharedPreferences.getBoolean("show_island_popup", true),
-                m3eEnabled = sharedPreferences.getBoolean("m3e_enabled", true)
+                m3eEnabled = sharedPreferences.getBoolean("m3e_enabled", true),
+                protocolMode = ProtocolMode.fromPrefValue(
+                    sharedPreferences.getString(
+                        ProtocolManager.PREF_PROTOCOL_MODE,
+                        ProtocolMode.AUTO.prefValue
+                    )
+                )
             )
         }
     }
@@ -256,5 +266,11 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
     fun setm3eEnabled(enabled: Boolean) {
         sharedPreferences.edit { putBoolean("m3e_enabled", enabled) }
         _uiState.update { it.copy(m3eEnabled = enabled) }
+    }
+
+    fun setProtocolMode(mode: ProtocolMode) {
+        sharedPreferences.edit { putString(ProtocolManager.PREF_PROTOCOL_MODE, mode.prefValue) }
+        ServiceManager.getService()?.protocolManager?.setProtocolMode(mode)
+        _uiState.update { it.copy(protocolMode = mode) }
     }
 }

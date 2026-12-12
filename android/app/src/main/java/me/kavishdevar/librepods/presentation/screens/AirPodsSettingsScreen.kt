@@ -37,6 +37,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -48,6 +49,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
@@ -57,7 +59,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
@@ -123,6 +127,8 @@ import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
 import me.kavishdevar.librepods.presentation.viewmodel.AirPodsUiState
 import me.kavishdevar.librepods.presentation.viewmodel.AirPodsViewModel
 import me.kavishdevar.librepods.presentation.viewmodel.demoState
+import me.kavishdevar.librepods.protocol.BackendIds
+import me.kavishdevar.librepods.protocol.DeviceCapability
 import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.math.min
@@ -192,7 +198,8 @@ fun AirPodsSettingsRoute(
             navigateToMicrophoneSettings = navigateToMicrophoneSettings,
 
             activateDemoMode = viewModel::activateDemoMode,
-            reconnectFromSavedMac = viewModel::reconnectFromSavedMac
+            reconnectFromSavedMac = viewModel::reconnectFromSavedMac,
+            dismissNonRootBanner = viewModel::dismissNonRootBanner
         )
     }
 }
@@ -235,6 +242,7 @@ fun AirPodsSettingsScreen(
 
         activateDemoMode: () -> Unit,
         reconnectFromSavedMac: () -> Unit,
+        dismissNonRootBanner: () -> Unit = {},
 ) {
     val sharedPreferences = LocalContext.current.getSharedPreferences("settings", MODE_PRIVATE)
     var deviceName by remember {
@@ -263,6 +271,9 @@ fun AirPodsSettingsScreen(
 
     if (state.isLocallyConnected) {
         val capabilities = state.capabilities
+        val protoState = state.earbudState
+        val protoCaps = protoState.capabilities
+        val isNativeBackend = protoState.backendId.isEmpty() || protoState.backendId == BackendIds.APPLE_AAP_STRICT
 
         LazyColumn(
             modifier = Modifier
@@ -270,6 +281,21 @@ fun AirPodsSettingsScreen(
                 .padding(horizontal = 16.dp)
         ) {
             item(key = "top_padding") { Spacer(modifier = Modifier.height(topPadding)) }
+            if (state.showNonRootBanner) {
+                item(key = "non_root_banner") {
+                    NonRootModeBanner(onDismiss = dismissNonRootBanner)
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
+            if (protoState.protocolName.isNotBlank()) {
+                item(key = "protocol_badge") {
+                    ProtocolStatusBadge(
+                        protocolName = protoState.protocolName,
+                        chipName = protoState.chipName
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                }
+            }
             item(key = "play_update_banner") {
                 if (state.timeUntilFOSSPremiumExpiry > 0L) {
                     val context = LocalContext.current
@@ -308,29 +334,33 @@ fun AirPodsSettingsScreen(
                 }
             }
 
-            item(key = "battery") {
-                BatteryView(
-                    batteryList = state.battery,
-                    budsRes = state.instance?.model?.budsRes ?: R.drawable.airpods_pro_2_buds,
-                    caseRes = state.instance?.model?.caseRes ?: R.drawable.airpods_pro_2_case
-                )
-            }
-            item(key = "spacer_battery") {
-                Spacer(modifier = Modifier.height(32.dp))
+            if (isNativeBackend || DeviceCapability.BATTERY_READ in protoCaps) {
+                item(key = "battery") {
+                    BatteryView(
+                        batteryList = state.battery,
+                        budsRes = state.instance?.model?.budsRes ?: R.drawable.airpods_pro_2_buds,
+                        caseRes = state.instance?.model?.caseRes ?: R.drawable.airpods_pro_2_case
+                    )
+                }
+                item(key = "spacer_battery") {
+                    Spacer(modifier = Modifier.height(32.dp))
+                }
             }
 
-            item(key = "name") {
-                StyledListItem(
-                    name = stringResource(R.string.name),
-                    description = deviceName.text,
-                    onClick = navigateToRename,
-                )
+            if (isNativeBackend || DeviceCapability.RENAME in protoCaps) {
+                item(key = "name") {
+                    StyledListItem(
+                        name = stringResource(R.string.name),
+                        description = deviceName.text,
+                        onClick = navigateToRename,
+                    )
+                }
             }
 
             val hasHearingAidCapability =
-                state.instance?.model?.capabilities?.contains(Capability.HEARING_AID) == true
+                isNativeBackend && state.instance?.model?.capabilities?.contains(Capability.HEARING_AID) == true
             val hasPPECapability =
-                state.instance?.model?.capabilities?.contains(Capability.PPE) == true
+                isNativeBackend && state.instance?.model?.capabilities?.contains(Capability.PPE) == true
 
             if (hasHearingAidCapability || hasPPECapability) {
                 if (hasPPECapability || state.vendorIdHook) {
@@ -349,13 +379,18 @@ fun AirPodsSettingsScreen(
                 }
             }
 
-            if (capabilities.contains(Capability.LISTENING_MODE)) {
+            val supportsListeningMode =
+                (isNativeBackend && capabilities.contains(Capability.LISTENING_MODE)) ||
+                    DeviceCapability.ANC_CONTROL in protoCaps ||
+                    DeviceCapability.TRANSPARENCY_CONTROL in protoCaps
+
+            if (supportsListeningMode) {
                 item(key = "spacer_noise") {
                     Spacer(modifier = Modifier.height(16.dp))
                 }
                 item(key = "listening_mode") {
                     NoiseControlSettings(
-                        showOffListeningMode = state.offListeningMode,
+                        showOffListeningMode = if (isNativeBackend) state.offListeningMode else true,
                         noiseControlModeValue = state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.LISTENING_MODE]?.getOrNull(
                             0
                         )?.toInt() ?: 3,
@@ -364,11 +399,14 @@ fun AirPodsSettingsScreen(
                                 AACPManager.Companion.ControlCommandIdentifiers.LISTENING_MODE, it
                             )
                         },
+                        showTransparency = isNativeBackend || DeviceCapability.TRANSPARENCY_CONTROL in protoCaps,
+                        showAdaptive = isNativeBackend || protoState.backendId == BackendIds.APPLE_AAP_TOLERANT,
+                        showNoiseCancellation = isNativeBackend || DeviceCapability.ANC_CONTROL in protoCaps
                     )
                 }
             }
 
-            if (capabilities.contains(Capability.STEM_CONFIG)) {
+            if (isNativeBackend && capabilities.contains(Capability.STEM_CONFIG)) {
                 item(key = "spacer_press_hold") {
                     Spacer(modifier = Modifier.height(16.dp))
                 }
@@ -382,23 +420,25 @@ fun AirPodsSettingsScreen(
                 }
             }
 
-            item(key = "spacer_call") {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
-            item(key = "call_control") {
-                val bytes =
-                    state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.CALL_MANAGEMENT_CONFIG]?.take(
-                        2
-                    )?.toByteArray() ?: byteArrayOf(0x00, 0x00)
-                val flipped = try {
-                    bytes[1] == 0x02.toByte()
-                } catch (_: Exception) {
-                    false
+            if (isNativeBackend) {
+                item(key = "spacer_call") {
+                    Spacer(modifier = Modifier.height(16.dp))
                 }
-                CallControlSettings(
-                    flipped = flipped,
-                    navigateToCallControlScreen = navigateToCallControlScreen
-                )
+                item(key = "call_control") {
+                    val bytes =
+                        state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.CALL_MANAGEMENT_CONFIG]?.take(
+                            2
+                        )?.toByteArray() ?: byteArrayOf(0x00, 0x00)
+                    val flipped = try {
+                        bytes[1] == 0x02.toByte()
+                    } catch (_: Exception) {
+                        false
+                    }
+                    CallControlSettings(
+                        flipped = flipped,
+                        navigateToCallControlScreen = navigateToCallControlScreen
+                    )
+                }
             }
 
 //                if (capabilities.contains(Capability.STEM_CONFIG) && !BuildConfig.PLAY_BUILD) {
@@ -434,90 +474,104 @@ fun AirPodsSettingsScreen(
                 }
             }
 
-            item(key = "spacer_audio") { Spacer(modifier = Modifier.height(16.dp)) }
-            item(key = "audio") {
-                val model = state.instance?.model ?: AirPodsPro3()
-                val adaptiveVolumeCapability =
-                    model.capabilities.contains(Capability.ADAPTIVE_VOLUME)
-                val conversationAwarenessCapability =
-                    model.capabilities.contains(Capability.CONVERSATION_AWARENESS)
-                val loudSoundReductionCapability =
-                    model.capabilities.contains(Capability.LOUD_SOUND_REDUCTION)
-                val adaptiveAudioCapability =
-                    model.capabilities.contains(Capability.ADAPTIVE_VOLUME)
+            if (isNativeBackend || DeviceCapability.EQ_CONTROL in protoCaps) {
+                item(key = "spacer_audio") { Spacer(modifier = Modifier.height(16.dp)) }
+                item(key = "audio") {
+                    val model = state.instance?.model ?: AirPodsPro3()
+                    val adaptiveVolumeCapability =
+                        isNativeBackend && model.capabilities.contains(Capability.ADAPTIVE_VOLUME)
+                    val conversationAwarenessCapability =
+                        isNativeBackend && model.capabilities.contains(Capability.CONVERSATION_AWARENESS)
+                    val loudSoundReductionCapability =
+                        isNativeBackend && model.capabilities.contains(Capability.LOUD_SOUND_REDUCTION)
+                    val adaptiveAudioCapability =
+                        isNativeBackend && model.capabilities.contains(Capability.ADAPTIVE_VOLUME)
 
-                val adaptiveVolumeChecked =
-                    state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.ADAPTIVE_VOLUME_CONFIG]?.getOrNull(
-                        0
-                    ) == 0x01.toByte()
-                val conversationAwarenessChecked =
-                    state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.CONVERSATION_DETECT_CONFIG]?.getOrNull(
-                        0
-                    ) == 0x01.toByte()
+                    val adaptiveVolumeChecked =
+                        state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.ADAPTIVE_VOLUME_CONFIG]?.getOrNull(
+                            0
+                        ) == 0x01.toByte()
+                    val conversationAwarenessChecked =
+                        state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.CONVERSATION_DETECT_CONFIG]?.getOrNull(
+                            0
+                        ) == 0x01.toByte()
 
-                AudioSettings(
-                    adaptiveVolumeCapability = adaptiveVolumeCapability,
-                    conversationAwarenessCapability = conversationAwarenessCapability,
-                    loudSoundReductionCapability = loudSoundReductionCapability,
-                    adaptiveAudioCapability = adaptiveAudioCapability,
-                    customEqCapability = true,
-                    adaptiveVolumeChecked = adaptiveVolumeChecked,
-                    onAdaptiveVolumeCheckedChange = { checked ->
-                        setControlCommandBoolean(
-                            AACPManager.Companion.ControlCommandIdentifiers.ADAPTIVE_VOLUME_CONFIG,
-                            checked
-                        )
-                    },
-                    conversationAwarenessChecked = conversationAwarenessChecked && state.isPremium,
-                    onConversationAwarenessCheckedChange = { checked ->
-                        setControlCommandBoolean(
-                            AACPManager.Companion.ControlCommandIdentifiers.CONVERSATION_DETECT_CONFIG,
-                            checked
-                        )
-                    },
-                    loudSoundReductionChecked = state.loudSoundReductionEnabled,
-                    onLoudSoundReductionCheckedChange = { checked ->
-                        setATTCharacteristicValue(
-                            ATTHandles.LOUD_SOUND_REDUCTION,
-                            byteArrayOf(if (checked) 0x01.toByte() else 0x00.toByte())
-                        )
-                    },
-                    navigateToAdaptiveStrength = navigateToAdaptiveStrength,
-                    navigateToEqualizer = navigateToEqualizer,
-                    vendorIdHook = state.vendorIdHook,
-                    isPremium = state.isPremium
-                )
-            }
-
-            item(key = "spacer_connection") { Spacer(modifier = Modifier.height(16.dp)) }
-            item(key = "connection") {
-                ConnectionSettings(
-                    automaticEarDetectionEnabled = state.automaticEarDetectionEnabled,
-                    onAutomaticEarDetectionChanged = onAutomaticEarDetectionChanged,
-                    automaticConnectionEnabled = state.automaticConnectionEnabled,
-                    onAutomaticConnectionChanged = onAutomaticConnectionChanged
-                )
-            }
-
-            item(key = "spacer_microphone") { Spacer(modifier = Modifier.height(16.dp)) }
-            item(key = "microphone") {
-                val id = AACPManager.Companion.ControlCommandIdentifiers.MIC_MODE
-
-                val selectedModeText = when (state.controlStates[id]?.getOrNull(0) ?: 0x00.toByte()) {
-                    0x00.toByte() -> stringResource(R.string.microphone_automatic)
-                    0x01.toByte() -> stringResource(R.string.microphone_always_right)
-                    0x02.toByte() -> stringResource(R.string.microphone_always_left)
-                    else -> stringResource(R.string.microphone_automatic)
+                    AudioSettings(
+                        adaptiveVolumeCapability = adaptiveVolumeCapability,
+                        conversationAwarenessCapability = conversationAwarenessCapability,
+                        loudSoundReductionCapability = loudSoundReductionCapability,
+                        adaptiveAudioCapability = adaptiveAudioCapability,
+                        customEqCapability = isNativeBackend || DeviceCapability.EQ_CONTROL in protoCaps,
+                        adaptiveVolumeChecked = adaptiveVolumeChecked,
+                        onAdaptiveVolumeCheckedChange = { checked ->
+                            setControlCommandBoolean(
+                                AACPManager.Companion.ControlCommandIdentifiers.ADAPTIVE_VOLUME_CONFIG,
+                                checked
+                            )
+                        },
+                        conversationAwarenessChecked = conversationAwarenessChecked && state.isPremium,
+                        onConversationAwarenessCheckedChange = { checked ->
+                            setControlCommandBoolean(
+                                AACPManager.Companion.ControlCommandIdentifiers.CONVERSATION_DETECT_CONFIG,
+                                checked
+                            )
+                        },
+                        loudSoundReductionChecked = state.loudSoundReductionEnabled,
+                        onLoudSoundReductionCheckedChange = { checked ->
+                            setATTCharacteristicValue(
+                                ATTHandles.LOUD_SOUND_REDUCTION,
+                                byteArrayOf(if (checked) 0x01.toByte() else 0x00.toByte())
+                            )
+                        },
+                        navigateToAdaptiveStrength = navigateToAdaptiveStrength,
+                        navigateToEqualizer = navigateToEqualizer,
+                        vendorIdHook = state.vendorIdHook,
+                        isPremium = state.isPremium
+                    )
                 }
-
-                StyledListItem(
-                    name = stringResource(R.string.microphone_mode),
-                    description = selectedModeText,
-                    onClick = navigateToMicrophoneSettings
-                )
             }
 
-            if (capabilities.contains(Capability.SLEEP_DETECTION)) {
+            if (isNativeBackend || DeviceCapability.EAR_DETECTION in protoCaps) {
+                item(key = "spacer_connection") { Spacer(modifier = Modifier.height(16.dp)) }
+                item(key = "connection") {
+                    if (isNativeBackend) {
+                        ConnectionSettings(
+                            automaticEarDetectionEnabled = state.automaticEarDetectionEnabled,
+                            onAutomaticEarDetectionChanged = onAutomaticEarDetectionChanged,
+                            automaticConnectionEnabled = state.automaticConnectionEnabled,
+                            onAutomaticConnectionChanged = onAutomaticConnectionChanged
+                        )
+                    } else {
+                        StyledToggle(
+                            label = stringResource(R.string.ear_detection),
+                            checked = state.automaticEarDetectionEnabled,
+                            onCheckedChange = onAutomaticEarDetectionChanged
+                        )
+                    }
+                }
+            }
+
+            if (isNativeBackend) {
+                item(key = "spacer_microphone") { Spacer(modifier = Modifier.height(16.dp)) }
+                item(key = "microphone") {
+                    val id = AACPManager.Companion.ControlCommandIdentifiers.MIC_MODE
+
+                    val selectedModeText = when (state.controlStates[id]?.getOrNull(0) ?: 0x00.toByte()) {
+                        0x00.toByte() -> stringResource(R.string.microphone_automatic)
+                        0x01.toByte() -> stringResource(R.string.microphone_always_right)
+                        0x02.toByte() -> stringResource(R.string.microphone_always_left)
+                        else -> stringResource(R.string.microphone_automatic)
+                    }
+
+                    StyledListItem(
+                        name = stringResource(R.string.microphone_mode),
+                        description = selectedModeText,
+                        onClick = navigateToMicrophoneSettings
+                    )
+                }
+            }
+
+            if (isNativeBackend && capabilities.contains(Capability.SLEEP_DETECTION)) {
                 item(key = "spacer_sleep") { Spacer(modifier = Modifier.height(16.dp)) }
                 item(key = "sleep_detection") {
                     val id = AACPManager.Companion.ControlCommandIdentifiers.SLEEP_DETECTION_CONFIG
@@ -530,7 +584,7 @@ fun AirPodsSettingsScreen(
                 }
             }
 
-            if (capabilities.contains(Capability.HEAD_GESTURES)) {
+            if (isNativeBackend && capabilities.contains(Capability.HEAD_GESTURES)) {
                 item(key = "spacer_head_tracking") { Spacer(modifier = Modifier.height(16.dp)) }
                 item(key = "head_tracking") {
                     StyledListItem(
@@ -544,24 +598,26 @@ fun AirPodsSettingsScreen(
                 }
             }
 
-            item(key = "spacer_dynamic_end_of_charge") { Spacer(modifier = Modifier.height(16.dp)) }
-            item(key = "dynamic_end_of_charge") {
-                StyledToggle(
-                    label = stringResource(R.string.optimized_charging),
-                    description = stringResource(R.string.optimized_charging_description),
-                    checked = state.dynamicEndOfCharge,
-                    onCheckedChange = setDynamicEndOfCharge
-                )
+            if (isNativeBackend) {
+                item(key = "spacer_dynamic_end_of_charge") { Spacer(modifier = Modifier.height(16.dp)) }
+                item(key = "dynamic_end_of_charge") {
+                    StyledToggle(
+                        label = stringResource(R.string.optimized_charging),
+                        description = stringResource(R.string.optimized_charging_description),
+                        checked = state.dynamicEndOfCharge,
+                        onCheckedChange = setDynamicEndOfCharge
+                    )
+                }
+
+                item(key = "spacer_accessibility") { Spacer(modifier = Modifier.height(16.dp)) }
+                item(key = "accessibility") {
+                    StyledListItem(
+                        name = stringResource(R.string.accessibility), onClick = navigateToAccessibility
+                    )
+                }
             }
 
-            item(key = "spacer_accessibility") { Spacer(modifier = Modifier.height(16.dp)) }
-            item(key = "accessibility") {
-                StyledListItem(
-                    name = stringResource(R.string.accessibility), onClick = navigateToAccessibility
-                )
-            }
-
-            if (capabilities.contains(Capability.LOUD_SOUND_REDUCTION)) {
+            if (isNativeBackend && capabilities.contains(Capability.LOUD_SOUND_REDUCTION)) {
                 item(key = "spacer_off_listening") { Spacer(modifier = Modifier.height(16.dp)) }
                 item(key = "off_listening") {
                     val id = AACPManager.Companion.ControlCommandIdentifiers.ALLOW_OFF_OPTION
@@ -574,15 +630,29 @@ fun AirPodsSettingsScreen(
                 }
             }
 
-            item(key = "spacer_about") { Spacer(modifier = Modifier.height(32.dp)) }
-            item(key = "about") {
-                AboutCard(
-                    modelName = state.modelName,
-                    actualModel = state.actualModel,
-                    serialNumbers = state.serialNumbers,
-                    version = state.version3,
-                    navigateToVersion = navigateToVersion
-                )
+            val showAboutCard = isNativeBackend ||
+                DeviceCapability.FIRMWARE_INFO in protoCaps ||
+                !protoState.chipName.isNullOrBlank()
+            if (showAboutCard) {
+                val safeSerials = if (state.serialNumbers.size >= 3) {
+                    state.serialNumbers
+                } else {
+                    listOf(
+                        state.serialNumbers.getOrNull(0) ?: protoState.deviceAddress.orEmpty(),
+                        state.serialNumbers.getOrNull(1) ?: "",
+                        state.serialNumbers.getOrNull(2) ?: ""
+                    )
+                }
+                item(key = "spacer_about") { Spacer(modifier = Modifier.height(32.dp)) }
+                item(key = "about") {
+                    AboutCard(
+                        modelName = state.modelName.ifBlank { protoState.chipName ?: protoState.protocolName },
+                        actualModel = state.actualModel.ifBlank { protoState.protocolName },
+                        serialNumbers = safeSerials,
+                        version = state.version3.ifBlank { protoState.firmwareVersion ?: "" },
+                        navigateToVersion = navigateToVersion
+                    )
+                }
             }
 
             item(key = "spacer_disconnect") { Spacer(modifier = Modifier.height(28.dp)) }
@@ -706,6 +776,15 @@ fun AirPodsSettingsScreen(
                                 )
                             }
                     ) {
+                        if (state.showNonRootBanner) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = topPadding + 8.dp, start = 8.dp, end = 8.dp)
+                            ) {
+                                NonRootModeBanner(onDismiss = dismissNonRootBanner)
+                            }
+                        }
                         Column(
                             modifier = Modifier
                                 .align(Alignment.Center)
@@ -943,6 +1022,85 @@ fun AirPodsSettingsScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProtocolStatusBadge(
+    protocolName: String,
+    chipName: String?
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = RoundedCornerShape(50)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                val label = if (!chipName.isNullOrBlank() && !chipName.equals(protocolName, ignoreCase = true)) {
+                    "$protocolName • $chipName"
+                } else {
+                    protocolName
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NonRootModeBanner(
+    onDismiss: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.non_root_banner_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = stringResource(R.string.non_root_banner_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                )
+            }
+            TextButton(onClick = onDismiss) {
+                Text(
+                    text = stringResource(R.string.dismiss),
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
             }
         }
     }

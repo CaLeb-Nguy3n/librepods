@@ -31,6 +31,7 @@ import me.kavishdevar.librepods.presentation.screens.LoadingScreen
 import me.kavishdevar.librepods.presentation.screens.LongPress
 import me.kavishdevar.librepods.presentation.screens.MicrophoneSettingsRoute
 import me.kavishdevar.librepods.presentation.screens.OpenSourceLicensesScreen
+import me.kavishdevar.librepods.presentation.screens.ProtocolDebuggerScreen
 import me.kavishdevar.librepods.presentation.screens.PurchaseScreen
 import me.kavishdevar.librepods.presentation.screens.ReleaseNotesScreen
 import me.kavishdevar.librepods.presentation.screens.RenameScreen
@@ -127,6 +128,7 @@ fun AppNavGraph(
                                 viewModel = vm,
                                 navigateToPurchase = ::navigateToPurchase,
                                 navigateToTroubleshooting = { navigate(Screen.Troubleshooting) },
+                                navigateToProtocolDebugger = { navigate(Screen.ProtocolDebugger) },
                                 navigateToOpenSourceLicenses = { navigate(Screen.OpenSourceLicenses) },
                                 navigateToReleaseNotesScreen = { navigate(Screen.ReleaseNotes) }
                             )
@@ -135,6 +137,11 @@ fun AppNavGraph(
                     Screen.Troubleshooting ->
                         NavEntry(screen) {
                             TroubleshootingScreen()
+                        }
+
+                    Screen.ProtocolDebugger ->
+                        NavEntry(screen) {
+                            ProtocolDebuggerScreen()
                         }
 
                     Screen.HeadTracking ->
