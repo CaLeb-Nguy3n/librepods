@@ -53,6 +53,7 @@ import me.kavishdevar.librepods.protocol.EarbudBackend
 import me.kavishdevar.librepods.protocol.EarbudState
 import me.kavishdevar.librepods.protocol.ProbeResult
 import me.kavishdevar.librepods.protocol.ProtocolDebugBus
+import me.kavishdevar.librepods.protocol.connectSocketWithTimeout
 import me.kavishdevar.librepods.protocol.parsers.RacePacketCodec
 import java.io.IOException
 import java.util.UUID
@@ -86,6 +87,7 @@ class AirohaRaceBackend(
         private val CCCD_UUID: UUID =
             UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
+        private const val SPP_CONNECT_TIMEOUT_MS = 2500L
         private const val HANDSHAKE_TIMEOUT_MS = 2500L
         private const val COMMAND_TIMEOUT_MS = 2000L
         private const val BATTERY_POLL_INTERVAL_MS = 30_000L
@@ -219,30 +221,34 @@ class AirohaRaceBackend(
     }
 
     @SuppressLint("MissingPermission")
-    private fun connectOverSpp(device: BluetoothDevice): Boolean {
+    private suspend fun connectOverSpp(device: BluetoothDevice): Boolean {
         val advertised = BluetoothPermissionHelper.safeDeviceUuids(context, device).map { it.uuid }.toSet()
-        val orderedUuids = AIROHA_SPP_UUIDS.sortedByDescending { it in advertised }
+        // If SDP already returned UUIDs and none match Airoha SPP, skip straight to BLE GATT check
+        val candidates = if (advertised.isNotEmpty()) {
+            AIROHA_SPP_UUIDS.filter { it in advertised }
+        } else {
+            AIROHA_SPP_UUIDS
+        }
 
-        for (uuid in orderedUuids) {
-            var candidate: BluetoothSocket? = null
+        for (uuid in candidates) {
             try {
-                candidate = device.createInsecureRfcommSocketToServiceRecord(uuid)
-                candidate.connect()
-                if (candidate.isConnected) {
+                ProtocolDebugBus.log("INFO", displayName, "Trying Airoha SPP ($uuid)...")
+                val candidate = device.createInsecureRfcommSocketToServiceRecord(uuid)
+                val res = connectSocketWithTimeout(candidate, SPP_CONNECT_TIMEOUT_MS)
+                if (res.isSuccess && candidate.isConnected) {
                     sppSocket = candidate
                     startSppReaderLoop(candidate)
                     ProtocolDebugBus.log("INFO", displayName, "Opened SPP RFCOMM socket ($uuid)")
                     return true
+                } else {
+                    val reason = res.exceptionOrNull()?.message ?: "not connected"
+                    ProtocolDebugBus.log("WARN", displayName, "Airoha SPP $uuid failed: $reason")
                 }
             } catch (e: SecurityException) {
                 Log.w(TAG, "SecurityException opening Airoha SPP socket: ${e.message}")
                 return false
             } catch (e: Exception) {
                 Log.d(TAG, "Airoha SPP $uuid failed: ${e.message}")
-                try {
-                    candidate?.close()
-                } catch (_: Exception) {
-                }
             }
         }
         return false

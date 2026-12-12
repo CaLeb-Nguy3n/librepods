@@ -49,6 +49,7 @@ import me.kavishdevar.librepods.protocol.EarbudBackend
 import me.kavishdevar.librepods.protocol.EarbudState
 import me.kavishdevar.librepods.protocol.ProbeResult
 import me.kavishdevar.librepods.protocol.ProtocolDebugBus
+import me.kavishdevar.librepods.protocol.connectSocketWithTimeout
 import me.kavishdevar.librepods.protocol.parsers.AapTolerantParser
 import java.io.IOException
 import java.util.UUID
@@ -68,6 +69,7 @@ class AppleAapTolerantBackend(
         private const val TAG = "AppleAapTolerant"
         private val APPLE_AAP_UUID: UUID = UUID.fromString("74ec2172-0bad-4d01-8f77-997b2be0722a")
         private const val APPLE_AAP_PSM = 4097
+        private const val SOCKET_CONNECT_TIMEOUT_MS = 3000L
         private const val HANDSHAKE_WAIT_MS = 2500L
         private const val COMMAND_ACK_TIMEOUT_MS = 1800L
 
@@ -186,46 +188,52 @@ class AppleAapTolerantBackend(
     }
 
     @SuppressLint("MissingPermission")
-    private fun openBestSocket(device: BluetoothDevice): BluetoothSocket? {
+    private suspend fun openBestSocket(device: BluetoothDevice): BluetoothSocket? {
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
 
-        // 1. Try L2CAP PSM 4097 if BluetoothSocket reflection is available
+        // 1. Try L2CAP PSM 4097 with hard cancellable timeout
         if (adapter != null) {
             try {
+                ProtocolDebugBus.log("INFO", displayName, "Trying L2CAP PSM 4097...")
                 val l2cap = createBluetoothSocket(adapter, device, ParcelUuid(APPLE_AAP_UUID), APPLE_AAP_PSM)
-                l2cap.connect()
-                if (l2cap.isConnected) {
+                val res = connectSocketWithTimeout(l2cap, SOCKET_CONNECT_TIMEOUT_MS)
+                if (res.isSuccess && l2cap.isConnected) {
                     ProtocolDebugBus.log("INFO", displayName, "Opened L2CAP PSM 4097 socket")
                     return l2cap
+                } else {
+                    val reason = res.exceptionOrNull()?.message ?: "not connected"
+                    ProtocolDebugBus.log("WARN", displayName, "L2CAP PSM 4097 failed: $reason")
                 }
             } catch (e: Exception) {
                 Log.d(TAG, "L2CAP PSM 4097 unavailable (${e.message}), trying RFCOMM")
+                ProtocolDebugBus.log("WARN", displayName, "L2CAP create failed: ${e.message}")
             }
         }
 
-        // 2. Fallback to standard RFCOMM socket on Apple AAP UUID (works without root on clones exposing SPP)
-        val rfcommCandidates = listOf(
-            { device.createInsecureRfcommSocketToServiceRecord(APPLE_AAP_UUID) },
-            { device.createRfcommSocketToServiceRecord(APPLE_AAP_UUID) }
+        // 2. Fallback to standard RFCOMM socket on Apple AAP UUID with hard cancellable timeout
+        val rfcommAttempts = listOf(
+            "Insecure RFCOMM (74ec2172)" to { device.createInsecureRfcommSocketToServiceRecord(APPLE_AAP_UUID) },
+            "Secure RFCOMM (74ec2172)" to { device.createRfcommSocketToServiceRecord(APPLE_AAP_UUID) }
         )
-        for (creator in rfcommCandidates) {
-            var candidate: BluetoothSocket? = null
+        for ((label, creator) in rfcommAttempts) {
             try {
-                candidate = creator()
-                candidate.connect()
-                if (candidate.isConnected) {
-                    ProtocolDebugBus.log("INFO", displayName, "Opened RFCOMM AAP socket")
+                ProtocolDebugBus.log("INFO", displayName, "Trying $label...")
+                val candidate = creator()
+                val res = connectSocketWithTimeout(candidate, SOCKET_CONNECT_TIMEOUT_MS)
+                if (res.isSuccess && candidate.isConnected) {
+                    ProtocolDebugBus.log("INFO", displayName, "Opened $label socket")
                     return candidate
+                } else {
+                    val reason = res.exceptionOrNull()?.message ?: "not connected"
+                    ProtocolDebugBus.log("WARN", displayName, "$label failed: $reason")
                 }
             } catch (e: SecurityException) {
                 Log.w(TAG, "SecurityException opening RFCOMM AAP socket: ${e.message}")
+                ProtocolDebugBus.log("ERR", displayName, "SecurityException: ${e.message}")
                 return null
             } catch (e: Exception) {
-                Log.d(TAG, "RFCOMM AAP attempt failed: ${e.message}")
-                try {
-                    candidate?.close()
-                } catch (_: Exception) {
-                }
+                Log.d(TAG, "$label failed: ${e.message}")
+                ProtocolDebugBus.log("WARN", displayName, "$label error: ${e.message}")
             }
         }
         return null
@@ -383,6 +391,11 @@ class AppleAapTolerantBackend(
     }
 
     override suspend fun disconnect() = withContext(Dispatchers.IO) {
+        try {
+            socket?.close()
+        } catch (_: Exception) {
+        }
+        socket = null
         readerJob?.cancel()
         readerJob = null
         handshakeSignal?.cancel()
@@ -391,11 +404,6 @@ class AppleAapTolerantBackend(
         pendingAncAck = null
         pendingRawResponse?.cancel()
         pendingRawResponse = null
-        try {
-            socket?.close()
-        } catch (_: Exception) {
-        }
-        socket = null
         _state.update {
             EarbudState(
                 protocolName = displayName,

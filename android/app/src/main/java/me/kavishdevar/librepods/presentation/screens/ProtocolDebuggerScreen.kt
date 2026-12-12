@@ -27,6 +27,9 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -80,9 +83,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -95,6 +100,7 @@ import me.kavishdevar.librepods.protocol.EarbudState
 import me.kavishdevar.librepods.protocol.GattCharacteristicInfo
 import me.kavishdevar.librepods.protocol.GattServiceInfo
 import me.kavishdevar.librepods.protocol.GenericGattProfileStore
+import me.kavishdevar.librepods.protocol.NearbyBleDevice
 import me.kavishdevar.librepods.protocol.ProtocolDebugBus
 import me.kavishdevar.librepods.protocol.backends.GenericGattBackend
 import me.kavishdevar.librepods.services.ServiceManager
@@ -122,6 +128,7 @@ fun ProtocolDebuggerScreen() {
     val bleFrames by ProtocolDebugBus.bleFrames.collectAsState()
     val sdpUuids by ProtocolDebugBus.sdpUuids.collectAsState()
     val gattServices by ProtocolDebugBus.gattServices.collectAsState()
+    val nearbyBleDevices by ProtocolDebugBus.nearbyBleDevices.collectAsState()
     val logs by ProtocolDebugBus.logs.collectAsState()
     val capturePaused by ProtocolDebugBus.capturePaused.collectAsState()
 
@@ -142,6 +149,8 @@ fun ProtocolDebuggerScreen() {
 
     var debugGatt by remember { mutableStateOf<BluetoothGatt?>(null) }
     var isScanningGatt by remember { mutableStateOf(false) }
+    var isScanningAllBle by remember { mutableStateOf(false) }
+    var activeBleScanCallback by remember { mutableStateOf<ScanCallback?>(null) }
     var selectedGattChar by remember { mutableStateOf<GattCharacteristicInfo?>(null) }
     var hexInput by remember { mutableStateOf("05 5A 03 00 D6 0C 00") }
     var showJsonDialog by remember { mutableStateOf(false) }
@@ -175,6 +184,13 @@ fun ProtocolDebuggerScreen() {
     DisposableEffect(Unit) {
         onDispose {
             try {
+                activeBleScanCallback?.let { cb ->
+                    btAdapter?.bluetoothLeScanner?.stopScan(cb)
+                }
+            } catch (_: Exception) {
+            }
+            activeBleScanCallback = null
+            try {
                 debugGatt?.disconnect()
                 debugGatt?.close()
             } catch (_: Exception) {
@@ -183,39 +199,102 @@ fun ProtocolDebuggerScreen() {
         }
     }
 
-    fun scanSelectedDeviceSdpAndGatt() {
-        val device = selectedDevice
-        if (device == null) {
-            Toast.makeText(context, "Select a bonded Bluetooth device first", Toast.LENGTH_SHORT).show()
+    fun startAllBleDiscovery() {
+        if (!BluetoothPermissionHelper.hasScanPermission(context)) {
+            Toast.makeText(context, "BLUETOOTH_SCAN permission required", Toast.LENGTH_SHORT).show()
             return
         }
+        val scanner = btAdapter?.bluetoothLeScanner
+        if (scanner == null) {
+            Toast.makeText(context, "BLE scanner unavailable", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            activeBleScanCallback?.let { scanner.stopScan(it) }
+        } catch (_: Exception) {
+        }
+
+        ProtocolDebugBus.clearNearbyBleDevices()
+        isScanningAllBle = true
+        ProtocolDebugBus.log("INFO", "BLE-Scan", "Scanning all nearby BLE devices for 5s...")
+
+        val cb = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, result: ScanResult) {
+                val rec = result.scanRecord
+                val addr = result.device?.address ?: return
+                val name = rec?.deviceName ?: BluetoothPermissionHelper.safeDeviceName(context, result.device)
+                val svcs = rec?.serviceUuids?.map { it.uuid.toString() }.orEmpty()
+                val mfgIds = mutableListOf<Int>()
+                val sparse = rec?.manufacturerSpecificData
+                if (sparse != null) {
+                    for (i in 0 until sparse.size()) {
+                        mfgIds.add(sparse.keyAt(i))
+                    }
+                }
+                ProtocolDebugBus.recordNearbyBleDevice(
+                    NearbyBleDevice(
+                        address = addr,
+                        name = name,
+                        rssi = result.rssi,
+                        connectable = result.isConnectable,
+                        serviceUuids = svcs,
+                        manufacturerIds = mfgIds
+                    )
+                )
+            }
+
+            override fun onScanFailed(errorCode: Int) {
+                isScanningAllBle = false
+                ProtocolDebugBus.log("ERR", "BLE-Scan", "All-BLE scan failed (code=$errorCode)")
+            }
+        }
+        activeBleScanCallback = cb
+
+        try {
+            val settings = ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .build()
+            scanner.startScan(null, settings, cb)
+            scope.launch {
+                delay(5000L)
+                try {
+                    scanner.stopScan(cb)
+                } catch (_: Exception) {
+                }
+                if (activeBleScanCallback === cb) {
+                    activeBleScanCallback = null
+                }
+                isScanningAllBle = false
+                ProtocolDebugBus.log(
+                    "INFO",
+                    "BLE-Scan",
+                    "Finished 5s BLE scan (${ProtocolDebugBus.nearbyBleDevices.value.size} device(s) found)"
+                )
+            }
+        } catch (e: Exception) {
+            isScanningAllBle = false
+            ProtocolDebugBus.log("ERR", "BLE-Scan", "Failed starting BLE scan: ${e.message}")
+        }
+    }
+
+    fun inspectGattForDevice(device: BluetoothDevice, transport: Int = BluetoothDevice.TRANSPORT_LE, allowAutoRetry: Boolean = true) {
         if (!BluetoothPermissionHelper.hasConnectPermission(context)) {
             Toast.makeText(context, "BLUETOOTH_CONNECT permission required", Toast.LENGTH_SHORT).show()
             return
         }
-
-        // 1. Classic SDP UUIDs
-        BluetoothPermissionHelper.safeFetchUuidsWithSdp(context, device)
-        val discoveredSdp = BluetoothPermissionHelper.safeDeviceUuids(context, device).map { it.uuid.toString() }
-        ProtocolDebugBus.updateSdpUuids(discoveredSdp)
-        ProtocolDebugBus.log(
-            "INFO",
-            "Debugger",
-            "Scanned ${discoveredSdp.size} Classic SDP UUID(s) on ${device.address}"
-        )
-
-        // 2. BLE GATT Services & Characteristics
         try {
             debugGatt?.disconnect()
             debugGatt?.close()
         } catch (_: Exception) {
         }
         isScanningGatt = true
+        val transportLabel = if (transport == BluetoothDevice.TRANSPORT_LE) "LE" else "AUTO"
+        ProtocolDebugBus.log("INFO", "GATT-Debug", "Connecting GATT ($transportLabel) to ${device.address}...")
 
         val callback = object : BluetoothGattCallback() {
             override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
                 if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
-                    ProtocolDebugBus.log("INFO", "GATT-Debug", "Connected to ${device.address}; discovering services...")
+                    ProtocolDebugBus.log("INFO", "GATT-Debug", "Connected ($transportLabel) to ${device.address}; discovering services...")
                     try {
                         gatt.discoverServices()
                     } catch (e: SecurityException) {
@@ -223,8 +302,17 @@ fun ProtocolDebuggerScreen() {
                         ProtocolDebugBus.log("ERR", "GATT-Debug", "SecurityException: ${e.message}")
                     }
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                    isScanningGatt = false
-                    ProtocolDebugBus.log("INFO", "GATT-Debug", "Disconnected from ${device.address} (status=$status)")
+                    ProtocolDebugBus.log("INFO", "GATT-Debug", "Disconnected ($transportLabel) from ${device.address} (status=$status)")
+                    if (allowAutoRetry && transport == BluetoothDevice.TRANSPORT_LE && (status == 147 || status == 133)) {
+                        try {
+                            gatt.close()
+                        } catch (_: Exception) {
+                        }
+                        ProtocolDebugBus.log("INFO", "GATT-Debug", "Retrying GATT with TRANSPORT_AUTO...")
+                        inspectGattForDevice(device, transport = BluetoothDevice.TRANSPORT_AUTO, allowAutoRetry = false)
+                    } else {
+                        isScanningGatt = false
+                    }
                 }
             }
 
@@ -251,7 +339,7 @@ fun ProtocolDebuggerScreen() {
                     )
                 }
                 ProtocolDebugBus.updateGattServices(infos)
-                ProtocolDebugBus.log("INFO", "GATT-Debug", "Discovered ${infos.size} GATT service(s)")
+                ProtocolDebugBus.log("INFO", "GATT-Debug", "Discovered ${infos.size} GATT service(s) on ${device.address}")
             }
 
             override fun onCharacteristicRead(
@@ -320,7 +408,7 @@ fun ProtocolDebuggerScreen() {
         }
 
         try {
-            debugGatt = device.connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
+            debugGatt = device.connectGatt(context, false, callback, transport)
         } catch (e: SecurityException) {
             isScanningGatt = false
             Toast.makeText(context, "Bluetooth permission denied: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -328,6 +416,31 @@ fun ProtocolDebuggerScreen() {
             isScanningGatt = false
             Toast.makeText(context, "GATT connect error: ${e.message}", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    fun scanSelectedDeviceSdpAndGatt() {
+        val device = selectedDevice
+        if (device == null) {
+            Toast.makeText(context, "Select a bonded Bluetooth device first", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!BluetoothPermissionHelper.hasConnectPermission(context)) {
+            Toast.makeText(context, "BLUETOOTH_CONNECT permission required", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        // 1. Classic SDP UUIDs
+        BluetoothPermissionHelper.safeFetchUuidsWithSdp(context, device)
+        val discoveredSdp = BluetoothPermissionHelper.safeDeviceUuids(context, device).map { it.uuid.toString() }
+        ProtocolDebugBus.updateSdpUuids(discoveredSdp)
+        ProtocolDebugBus.log(
+            "INFO",
+            "Debugger",
+            "Scanned ${discoveredSdp.size} Classic SDP UUID(s) on ${device.address}"
+        )
+
+        // 2. BLE GATT Services & Characteristics (with TRANSPORT_AUTO fallback)
+        inspectGattForDevice(device, transport = BluetoothDevice.TRANSPORT_LE, allowAutoRetry = true)
     }
 
     fun readGattCharacteristic(info: GattCharacteristicInfo) {
@@ -529,14 +642,17 @@ fun ProtocolDebuggerScreen() {
                     Text(
                         text = "Live BLE 0x004C Frames (${bleFrames.size})",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         TextButton(onClick = { ProtocolDebugBus.setCapturePaused(!capturePaused) }) {
-                            Text(if (capturePaused) "Resume" else "Pause")
+                            Text(if (capturePaused) "Resume" else "Pause", maxLines = 1, softWrap = false)
                         }
                         TextButton(onClick = { ProtocolDebugBus.clearBleFrames() }) {
-                            Text("Clear")
+                            Text("Clear", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -588,12 +704,15 @@ fun ProtocolDebuggerScreen() {
                     Text(
                         text = "SDP & BLE GATT Inspector",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = {
                         bondedDevices = BluetoothPermissionHelper.safeBondedDevices(context, btAdapter).toList()
                     }) {
-                        Text("Refresh")
+                        Text("Refresh", maxLines = 1, softWrap = false)
                     }
                 }
 
@@ -627,7 +746,11 @@ fun ProtocolDebuggerScreen() {
                         enabled = selectedDevice != null && !isScanningGatt,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text(if (isScanningGatt) "Scanning GATT..." else "Scan SDP & GATT")
+                        Text(
+                            text = if (isScanningGatt) "Scanning..." else "Scan SDP/GATT",
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                     OutlinedButton(
                         onClick = {
@@ -638,7 +761,63 @@ fun ProtocolDebuggerScreen() {
                         },
                         enabled = selectedDevice != null && service != null
                     ) {
-                        Text("Reconnect")
+                        Text("Reconnect", maxLines = 1, softWrap = false)
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { startAllBleDiscovery() },
+                    enabled = !isScanningAllBle,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (isScanningAllBle) "Scanning All Nearby BLE (5s)..." else "Scan All Nearby BLE Devices (Find Hidden GATT)",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                if (nearbyBleDevices.isNotEmpty()) {
+                    HorizontalDivider()
+                    Text(
+                        text = "Nearby BLE Devices (${nearbyBleDevices.size}) — tap to probe GATT:",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    nearbyBleDevices.take(10).forEach { dev ->
+                        val mfg = dev.manufacturerIds.joinToString(",") { "0x%04X".format(it) }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val remote = try {
+                                        btAdapter?.getRemoteDevice(dev.address)
+                                    } catch (_: Exception) {
+                                        null
+                                    }
+                                    if (remote != null) {
+                                        inspectGattForDevice(remote, transport = BluetoothDevice.TRANSPORT_LE, allowAutoRetry = true)
+                                    }
+                                }
+                        ) {
+                            Column(modifier = Modifier.padding(8.dp)) {
+                                Text(
+                                    text = "${dev.name ?: "Unnamed"} [${dev.address}]  ${dev.rssi} dBm",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Connectable=${dev.connectable}" +
+                                        (if (mfg.isNotEmpty()) " | Mfg=$mfg" else "") +
+                                        (if (dev.serviceUuids.isNotEmpty()) " | Svcs=${dev.serviceUuids.joinToString(",")}" else ""),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
 

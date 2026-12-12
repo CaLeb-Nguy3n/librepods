@@ -50,6 +50,16 @@ data class GattServiceInfo(
     val characteristics: List<GattCharacteristicInfo>
 )
 
+data class NearbyBleDevice(
+    val address: String,
+    val name: String?,
+    val rssi: Int,
+    val connectable: Boolean,
+    val serviceUuids: List<String>,
+    val manufacturerIds: List<Int>,
+    val lastSeenMs: Long = System.currentTimeMillis()
+)
+
 data class ProtocolLogEntry(
     val timestampMs: Long = System.currentTimeMillis(),
     val direction: String,
@@ -69,6 +79,9 @@ object ProtocolDebugBus {
 
     private val _gattServices = MutableStateFlow<List<GattServiceInfo>>(emptyList())
     val gattServices: StateFlow<List<GattServiceInfo>> = _gattServices.asStateFlow()
+
+    private val _nearbyBleDevices = MutableStateFlow<List<NearbyBleDevice>>(emptyList())
+    val nearbyBleDevices: StateFlow<List<NearbyBleDevice>> = _nearbyBleDevices.asStateFlow()
 
     private val _logs = MutableStateFlow<List<ProtocolLogEntry>>(emptyList())
     val logs: StateFlow<List<ProtocolLogEntry>> = _logs.asStateFlow()
@@ -96,6 +109,19 @@ object ProtocolDebugBus {
 
     fun updateGattServices(services: List<GattServiceInfo>) {
         _gattServices.value = services
+    }
+
+    fun recordNearbyBleDevice(device: NearbyBleDevice) {
+        _nearbyBleDevices.update { current ->
+            val filtered = current.filterNot { it.address == device.address }
+            (listOf(device) + filtered)
+                .sortedByDescending { it.rssi }
+                .take(40)
+        }
+    }
+
+    fun clearNearbyBleDevices() {
+        _nearbyBleDevices.value = emptyList()
     }
 
     fun log(direction: String, source: String, message: String) {
@@ -166,6 +192,17 @@ object ProtocolDebugBus {
                     svc.characteristics.forEach { ch ->
                         appendLine("    Char: ${ch.uuid} [${ch.properties.joinToString("|")}]")
                     }
+                }
+            }
+            appendLine()
+            appendLine("--- Nearby BLE Devices (${_nearbyBleDevices.value.size}) ---")
+            if (_nearbyBleDevices.value.isEmpty()) {
+                appendLine("(none scanned)")
+            } else {
+                _nearbyBleDevices.value.take(20).forEach { dev ->
+                    val mfg = dev.manufacturerIds.joinToString(",") { "0x%04X".format(it) }
+                    val svcs = dev.serviceUuids.joinToString(",")
+                    appendLine("  ${dev.address} (${dev.name ?: "?"}) RSSI=${dev.rssi}dBm conn=${dev.connectable} mfg=[$mfg] svcs=[$svcs]")
                 }
             }
             appendLine()

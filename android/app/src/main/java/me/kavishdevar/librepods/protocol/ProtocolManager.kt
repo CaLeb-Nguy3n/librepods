@@ -45,7 +45,7 @@ class ProtocolManager(
         private const val TAG = "ProtocolManager"
         const val PREF_PROTOCOL_MODE = "protocol_mode"
         private const val PROBE_TIMEOUT_MS = 2500L
-        private const val CONNECT_TIMEOUT_MS = 7000L
+        private const val CONNECT_TIMEOUT_MS = 10_000L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
