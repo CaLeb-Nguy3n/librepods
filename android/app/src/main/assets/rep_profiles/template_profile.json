@@ -1,0 +1,13 @@
+{
+  "profileName": "Template Rep Earbuds (Huilian / JL / Bluetrum)",
+  "chipVendor": "Generic Rep",
+  "serviceUuid": "0000ae00-0000-1000-8000-00805f9b34fb",
+  "writeCharUuid": "0000ae01-0000-1000-8000-00805f9b34fb",
+  "notifyCharUuid": "0000ae02-0000-1000-8000-00805f9b34fb",
+  "commands": {
+    "ancOn": "AA 01 01",
+    "ancOff": "AA 01 00",
+    "transparency": "AA 01 02",
+    "readBattery": "AA 02 00"
+  }
+}

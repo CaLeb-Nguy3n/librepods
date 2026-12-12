@@ -109,9 +109,13 @@ import me.kavishdevar.librepods.presentation.widgets.NoiseControlWidget
 import me.kavishdevar.librepods.protocol.AncMode
 import me.kavishdevar.librepods.protocol.BackendIds
 import me.kavishdevar.librepods.protocol.BluetoothPermissionHelper
-import me.kavishdevar.librepods.protocol.ProtocolDebugBus
+import me.kavishdevar.librepods.protocol.EarbudBackend
 import me.kavishdevar.librepods.protocol.ProtocolManager
+import me.kavishdevar.librepods.protocol.backends.AirohaRaceBackend
 import me.kavishdevar.librepods.protocol.backends.AppleAapStrictBackend
+import me.kavishdevar.librepods.protocol.backends.AppleAapTolerantBackend
+import me.kavishdevar.librepods.protocol.backends.BleContinuityFallbackBackend
+import me.kavishdevar.librepods.protocol.backends.GenericGattBackend
 import me.kavishdevar.librepods.protocol.backends.NativeAapHost
 import me.kavishdevar.librepods.utils.GestureDetector
 import me.kavishdevar.librepods.utils.HeadTracking
@@ -299,9 +303,15 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         return aacpManager.sendPacket(payload)
     }
 
-    private fun createProtocolBackends(): List<me.kavishdevar.librepods.protocol.EarbudBackend> {
+    private fun createProtocolBackends(): List<EarbudBackend> {
         appleAapStrictBackend = AppleAapStrictBackend(applicationContext, this)
-        return listOf(appleAapStrictBackend)
+        return listOf(
+            appleAapStrictBackend,
+            AppleAapTolerantBackend(applicationContext),
+            AirohaRaceBackend(applicationContext),
+            GenericGattBackend(applicationContext, sharedPreferences),
+            BleContinuityFallbackBackend(applicationContext, sharedPreferences)
+        )
     }
 
     private val bleStatusListener = object : BLEManager.AirPodsStatusListener {
