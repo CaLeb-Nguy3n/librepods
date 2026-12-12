@@ -29,6 +29,12 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Cache Debug Keystore (Consistent In-Place Updates)
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: librepods-multiprotocol-debug-keystore-v1
+
       - name: Accept Android SDK Licenses
         run: |
           if [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then

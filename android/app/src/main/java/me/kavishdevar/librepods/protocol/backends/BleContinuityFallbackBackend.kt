@@ -72,8 +72,8 @@ class BleContinuityFallbackBackend(
 
     companion object {
         private const val TAG = "BleContinuityBackend"
-        private const val STALE_TIMEOUT_MS = 20_000L
-        private const val STALE_CHECK_INTERVAL_MS = 5_000L
+        private const val STALE_TIMEOUT_MS = 120_000L
+        private const val STALE_CHECK_INTERVAL_MS = 10_000L
         private const val MIN_RSSI_DBM = -88
     }
 
@@ -323,10 +323,15 @@ class BleContinuityFallbackBackend(
                 (data[0].toInt() and 0xFF) == BleContinuityParser.PROXIMITY_PAIRING_TYPE &&
                 (data[2].toInt() and 0xFF) == 0x00
             val summary = when {
-                parsed != null ->
-                    "${parsed.modelName} | L:${parsed.leftBattery ?: "-"}% R:${parsed.rightBattery ?: "-"}% C:${parsed.caseBattery ?: "-"}% | Lid:${if (parsed.lidOpen) "Open" else "Closed"} | Ear:L=${parsed.leftInEar},R=${parsed.rightInEar}"
+                parsed != null -> {
+                    val modeTag = if (parsed.isExactBattery) "[1% Exact] " else ""
+                    val lChg = if (parsed.leftCharging) "⚡" else ""
+                    val rChg = if (parsed.rightCharging) "⚡" else ""
+                    val cChg = if (parsed.caseCharging) "⚡" else ""
+                    "$modeTag${parsed.modelName} | L:${parsed.leftBattery ?: "-"}%$lChg R:${parsed.rightBattery ?: "-"}%$rChg C:${parsed.caseBattery ?: "-"}%$cChg | Lid:${if (parsed.lidOpen) "Open" else "Closed"}"
+                }
                 isUnpairedSetupBeacon ->
-                    "Pairing/Setup Beacon (07 0F 00 — MAC payload, ignored)"
+                    "Pairing/Setup Beacon (no valid battery)"
                 else ->
                     "Type=0x%02X len=%d".format(data.firstOrNull()?.toInt()?.and(0xFF) ?: 0, data.size)
             }
@@ -364,8 +369,8 @@ class BleContinuityFallbackBackend(
 
             _state.update { current ->
                 current.copy(
-                    leftBattery = parsed.leftBattery,
-                    rightBattery = parsed.rightBattery,
+                    leftBattery = parsed.leftBattery ?: current.leftBattery,
+                    rightBattery = parsed.rightBattery ?: current.rightBattery,
                     caseBattery = parsed.caseBattery ?: current.caseBattery,
                     leftCharging = parsed.leftCharging,
                     rightCharging = parsed.rightCharging,
@@ -378,7 +383,7 @@ class BleContinuityFallbackBackend(
                     backendId = id,
                     deviceName = targetDeviceName ?: advName ?: parsed.modelName,
                     deviceAddress = targetClassicAddress ?: address,
-                    chipName = current.chipName ?: "BLE Continuity (${parsed.modelName})",
+                    chipName = parsed.chipHint ?: current.chipName ?: "BLE Continuity (${parsed.modelName})",
                     capabilities = capabilities
                 )
             }
@@ -449,13 +454,32 @@ class BleContinuityFallbackBackend(
         }
     }
 
+    @SuppressLint("MissingPermission")
+    private fun isAudioDeviceConnectedOverClassic(): Boolean {
+        if (!BluetoothPermissionHelper.hasConnectPermission(context)) return false
+        return try {
+            val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = btManager?.adapter ?: return false
+            adapter.getProfileConnectionState(android.bluetooth.BluetoothProfile.A2DP) ==
+                android.bluetooth.BluetoothProfile.STATE_CONNECTED ||
+                adapter.getProfileConnectionState(android.bluetooth.BluetoothProfile.HEADSET) ==
+                android.bluetooth.BluetoothProfile.STATE_CONNECTED
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun startStaleMonitor() {
         staleCheckJob?.cancel()
         staleCheckJob = scope.launch {
             while (isActive) {
                 delay(STALE_CHECK_INTERVAL_MS)
                 val now = System.currentTimeMillis()
-                if (lastFrameAtMs > 0L && now - lastFrameAtMs > STALE_TIMEOUT_MS && targetClassicAddress == null) {
+                if (lastFrameAtMs > 0L &&
+                    now - lastFrameAtMs > STALE_TIMEOUT_MS &&
+                    targetClassicAddress == null &&
+                    !isAudioDeviceConnectedOverClassic()
+                ) {
                     if (_state.value.isConnected) {
                         _state.update {
                             it.copy(

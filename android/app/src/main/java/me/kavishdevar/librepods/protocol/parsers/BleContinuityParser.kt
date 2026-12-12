@@ -20,8 +20,10 @@ package me.kavishdevar.librepods.protocol.parsers
 
 /**
  * Pure Kotlin parser for Apple BLE Continuity Proximity Pairing advertisements
- * (Manufacturer ID 0x004C, Type 0x07). Tolerates minor packet length and
- * encoding deviations commonly seen on AirPods clone/rep chipsets.
+ * (Manufacturer ID 0x004C, Type 0x07), plus exact 1%-resolution battery decoding
+ * for JL/Bluetrum AirPods clone frames (`07 13 01` and `07 0F 00`) whose real
+ * left/right/case battery bytes live at offsets 12, 13, 14 (bit 7 = charging,
+ * bits 0..6 = 0..100%, 0xFF = disconnected/closed).
  */
 object BleContinuityParser {
 
@@ -42,7 +44,9 @@ object BleContinuityParser {
         val rightInEar: Boolean,
         val lidOpen: Boolean,
         val colorName: String,
-        val connectionState: String
+        val connectionState: String,
+        val isExactBattery: Boolean = false,
+        val chipHint: String? = null
     )
 
     private val modelNames = mapOf(
@@ -87,24 +91,40 @@ object BleContinuityParser {
 
     /**
      * Parses raw Apple manufacturer-specific payload (bytes following company ID 0x004C).
-     * Returns null if this is not a Proximity Pairing (0x07) message or is too short to contain battery data.
+     * Returns null if this is not a supported Proximity Pairing (0x07) status frame.
      */
     fun parse(data: ByteArray): ContinuityStatus? {
-        // Minimum required bytes for type, len, paired, model(2), status, podsBattery, flagsCase = 8 bytes
         if (data.size < 8) return null
 
         val messageType = data[0].toInt() and 0xFF
         if (messageType != PROXIMITY_PAIRING_TYPE) return null
 
-        // Byte 2 = 0x00 is an unpaired/setup beacon (e.g. 07 0F 00 <model> <6-byte MAC> ...),
-        // where bytes 5..10 hold the device's MAC address instead of battery/status fields.
-        // Only parse paired status frames (0x01 or clone variant 0x03).
+        val lengthByte = data[1].toInt() and 0xFF
         val pairedByte = data[2].toInt() and 0xFF
-        if (pairedByte != 0x01 && pairedByte != 0x03) return null
-        val paired = true
-
         val modelId = ((data[3].toInt() and 0xFF) shl 8) or (data[4].toInt() and 0xFF)
-        val modelName = modelNames[modelId] ?: "AirPods Clone (0x${modelId.toString(16).uppercase().padStart(4, '0')})"
+        val modelName = modelNames[modelId]
+            ?: "AirPods Clone (0x${modelId.toString(16).uppercase().padStart(4, '0')})"
+
+        // Detect JL / Bluetrum exact 1% battery clone frames:
+        //  - 07 13 01 <model> <dummy apple bytes> 00 10 00 [L] [R] [Case] 00 00 00 00 00 00
+        //  - 07 0F 00 <model> <6-byte MAC> F5 [L] [R] [Case] 0A 00
+        val isCloneExactFormat =
+            data.size >= 15 &&
+                ((lengthByte == 0x13 && pairedByte == 0x01) ||
+                    (lengthByte == 0x0F && pairedByte == 0x00)) &&
+                isValidExactBatteryTriple(data[12], data[13], data[14])
+
+        if (isCloneExactFormat) {
+            return parseCloneExactBatteryFrame(
+                data = data,
+                modelId = modelId,
+                modelName = modelName
+            )
+        }
+
+        // Standard Apple Proximity Pairing status frames always have pairedByte = 0x01 (or 0x03 on some clones).
+        // Ignore unpaired setup beacons (0x00) that do not carry exact battery bytes.
+        if (pairedByte != 0x01 && pairedByte != 0x03) return null
 
         val status = data[5].toInt() and 0xFF
         val podsBattery = data[6].toInt() and 0xFF
@@ -140,7 +160,7 @@ object BleContinuityParser {
         return ContinuityStatus(
             modelId = modelId,
             modelName = modelName,
-            paired = paired,
+            paired = true,
             leftBattery = decodeBatteryNibble(leftNibble),
             rightBattery = decodeBatteryNibble(rightNibble),
             caseBattery = decodeBatteryNibble(caseNibble),
@@ -153,6 +173,68 @@ object BleContinuityParser {
             colorName = colorNames[colorByte] ?: "Unknown",
             connectionState = connectionStates[connByte] ?: "Unknown"
         )
+    }
+
+    private fun parseCloneExactBatteryFrame(
+        data: ByteArray,
+        modelId: Int,
+        modelName: String
+    ): ContinuityStatus {
+        val (leftLevel, leftCharging) = decodeExactBatteryByte(data[12])
+        val (rightLevel, rightCharging) = decodeExactBatteryByte(data[13])
+        val (caseLevel, caseCharging) = decodeExactBatteryByte(data[14])
+
+        // On these clones, byte 14 becomes 0xFF when the case is closed / not reporting,
+        // and reports 0..100 when the case is open or actively communicating with buds.
+        val lidOpen = caseLevel != null
+
+        return ContinuityStatus(
+            modelId = modelId,
+            modelName = modelName,
+            paired = true,
+            leftBattery = leftLevel,
+            rightBattery = rightLevel,
+            caseBattery = caseLevel,
+            leftCharging = leftCharging,
+            rightCharging = rightCharging,
+            caseCharging = caseCharging,
+            leftInEar = false,
+            rightInEar = false,
+            lidOpen = lidOpen,
+            colorName = "White",
+            connectionState = if (!leftCharging || !rightCharging) "Active" else "In Case",
+            isExactBattery = true,
+            chipHint = "Rep 1% Exact ($modelName)"
+        )
+    }
+
+    private fun isValidExactBatteryByte(byteVal: Byte): Boolean {
+        val unsigned = byteVal.toInt() and 0xFF
+        if (unsigned == 0xFF) return true
+        val level = unsigned and 0x7F
+        return level in 0..100
+    }
+
+    private fun isValidExactBatteryTriple(left: Byte, right: Byte, caseBatt: Byte): Boolean {
+        if (!isValidExactBatteryByte(left) ||
+            !isValidExactBatteryByte(right) ||
+            !isValidExactBatteryByte(caseBatt)
+        ) {
+            return false
+        }
+        val leftLevel = (left.toInt() and 0xFF).takeIf { it != 0xFF }?.and(0x7F)
+        val rightLevel = (right.toInt() and 0xFF).takeIf { it != 0xFF }?.and(0x7F)
+        // Require at least one bud to report a valid non-zero battery percentage (1..100)
+        return (leftLevel != null && leftLevel in 1..100) ||
+            (rightLevel != null && rightLevel in 1..100)
+    }
+
+    internal fun decodeExactBatteryByte(byteVal: Byte): Pair<Int?, Boolean> {
+        val unsigned = byteVal.toInt() and 0xFF
+        if (unsigned == 0xFF) return Pair(null, false)
+        val charging = (unsigned and 0x80) != 0
+        val level = (unsigned and 0x7F).coerceIn(0, 100)
+        return Pair(level, charging)
     }
 
     internal fun decodeBatteryNibble(nibble: Int): Int? = when (nibble and 0x0F) {
