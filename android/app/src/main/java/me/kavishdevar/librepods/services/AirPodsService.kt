@@ -73,6 +73,7 @@ import androidx.core.content.edit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -955,8 +956,11 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         )
     }
 
+    private var protocolStateJob: Job? = null
+
     private fun observeProtocolManagerState() {
-        CoroutineScope(Dispatchers.IO).launch {
+        protocolStateJob?.cancel()
+        protocolStateJob = CoroutineScope(Dispatchers.IO).launch {
             protocolManager.activeState.collect { earbudState ->
                 if (earbudState.backendId == BackendIds.APPLE_AAP_STRICT) {
                     return@collect
@@ -3051,6 +3055,8 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     fun disconnectAirPods() {
         val hasMultiProtocol = this::protocolManager.isInitialized && protocolManager.activeState.value.isConnected
         if (BluetoothConnectionManager.aacpSocket == null && !hasMultiProtocol) return
+        protocolStateJob?.cancel()
+        protocolStateJob = null
         if (this::protocolManager.isInitialized) {
             CoroutineScope(Dispatchers.IO).launch {
                 protocolManager.disconnect()
@@ -3318,6 +3324,8 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         } catch (e: Exception) {
             e.printStackTrace()
         }
+        protocolStateJob?.cancel()
+        protocolStateJob = null
         if (this::protocolManager.isInitialized) {
             try {
                 protocolManager.shutdown()

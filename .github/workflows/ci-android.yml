@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - '**'
+      - '!multiprotocol'
     paths:
       - 'android/**'
       - '.github/workflows/ci-android.yml'

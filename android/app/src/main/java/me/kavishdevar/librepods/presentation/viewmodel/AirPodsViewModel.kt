@@ -32,6 +32,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -246,8 +247,11 @@ class AirPodsViewModel(
         isReady = true
     }
 
+    private var protocolObserverJob: Job? = null
+
     private fun observeProtocolManager() {
-        viewModelScope.launch {
+        protocolObserverJob?.cancel()
+        protocolObserverJob = viewModelScope.launch {
             service.protocolManager.activeState.collect { protoState ->
                 if (isDemoMode) return@collect
                 val isNative = protoState.backendId == BackendIds.APPLE_AAP_STRICT
