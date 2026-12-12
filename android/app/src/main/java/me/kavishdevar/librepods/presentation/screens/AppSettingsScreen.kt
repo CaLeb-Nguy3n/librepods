@@ -223,32 +223,36 @@ fun AppSettingsScreen(
             }
         }
 
-        if (state.connectionSuccessful) {
+        Spacer(modifier = Modifier.height(16.dp))
+
+        StyledToggle(
+            title = stringResource(R.string.widget),
+            label = stringResource(R.string.show_phone_battery_in_widget),
+            description = stringResource(R.string.show_phone_battery_in_widget_description),
+            checked = state.showPhoneBatteryInWidget,
+            onCheckedChange = viewModel::setShowPhoneBatteryInWidget,
+            enabled = state.isPremium
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        StyledList(title = stringResource(R.string.popup_animations)) {
             StyledToggle(
-                title = stringResource(R.string.widget),
-                label = stringResource(R.string.show_phone_battery_in_widget),
-                description = stringResource(R.string.show_phone_battery_in_widget_description),
-                checked = state.showPhoneBatteryInWidget,
-                onCheckedChange = viewModel::setShowPhoneBatteryInWidget,
-                enabled = state.isPremium
+                label = stringResource(R.string.show_bottom_sheet_popup),
+                description = stringResource(R.string.show_bottom_sheet_popup_description),
+                checked = state.showBottomSheetPopup,
+                onCheckedChange = viewModel::setShowBottomSheetPopup,
             )
 
-            StyledList(title = stringResource(R.string.popup_animations)) {
-                StyledToggle(
-                    label = stringResource(R.string.show_bottom_sheet_popup),
-                    description = stringResource(R.string.show_bottom_sheet_popup_description),
-                    checked = state.showBottomSheetPopup,
-                    onCheckedChange = viewModel::setShowBottomSheetPopup,
-                )
+            StyledToggle(
+                label = stringResource(R.string.show_island_popup),
+                description = stringResource(R.string.show_island_popup_description),
+                checked = state.showIslandPopup,
+                onCheckedChange = viewModel::setShowIslandPopup,
+            )
+        }
 
-                StyledToggle(
-                    label = stringResource(R.string.show_island_popup),
-                    description = stringResource(R.string.show_island_popup_description),
-                    checked = state.showIslandPopup,
-                    onCheckedChange = viewModel::setShowIslandPopup,
-                )
-            }
-
+        if (state.connectionSuccessful) {
             Spacer(modifier = Modifier.height(16.dp))
 
             StyledList (title = stringResource(R.string.conversation_awareness)) {

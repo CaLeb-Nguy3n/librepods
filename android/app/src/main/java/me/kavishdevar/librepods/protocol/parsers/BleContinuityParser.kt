@@ -96,8 +96,12 @@ object BleContinuityParser {
         val messageType = data[0].toInt() and 0xFF
         if (messageType != PROXIMITY_PAIRING_TYPE) return null
 
+        // Byte 2 = 0x00 is an unpaired/setup beacon (e.g. 07 0F 00 <model> <6-byte MAC> ...),
+        // where bytes 5..10 hold the device's MAC address instead of battery/status fields.
+        // Only parse paired status frames (0x01 or clone variant 0x03).
         val pairedByte = data[2].toInt() and 0xFF
-        val paired = pairedByte == 0x01 || pairedByte == 0x03
+        if (pairedByte != 0x01 && pairedByte != 0x03) return null
+        val paired = true
 
         val modelId = ((data[3].toInt() and 0xFF) shl 8) or (data[4].toInt() and 0xFF)
         val modelName = modelNames[modelId] ?: "AirPods Clone (0x${modelId.toString(16).uppercase().padStart(4, '0')})"

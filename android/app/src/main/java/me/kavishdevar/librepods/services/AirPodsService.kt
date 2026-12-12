@@ -80,6 +80,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import me.kavishdevar.librepods.BuildConfig
 import me.kavishdevar.librepods.MainActivity
@@ -957,6 +958,8 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     }
 
     private var protocolStateJob: Job? = null
+    private var lastNonNativeLidOpen: Boolean = false
+    private var lastNonNativeAnyInEar: Boolean = false
 
     private fun observeProtocolManagerState() {
         protocolStateJob?.cancel()
@@ -969,7 +972,10 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     val left = earbudState.leftBattery ?: 0
                     val right = earbudState.rightBattery ?: 0
                     val caseBatt = earbudState.caseBattery ?: 0
-                    if (earbudState.leftBattery != null || earbudState.rightBattery != null || earbudState.caseBattery != null) {
+                    val hasBattery = earbudState.leftBattery != null ||
+                        earbudState.rightBattery != null ||
+                        earbudState.caseBattery != null
+                    if (hasBattery) {
                         batteryNotification.setBatteryDirect(
                             leftLevel = left,
                             leftCharging = earbudState.leftCharging,
@@ -984,13 +990,41 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     ancNotification.setStatus(byteArrayOf(earbudState.ancMode.toAapValue().toByte()))
                     sendANCBroadcast()
                     updateNoiseControlWidget()
+                    val displayName = earbudState.deviceName ?: config.deviceName
                     updateNotificationContent(
                         connected = true,
-                        airpodsName = earbudState.deviceName ?: config.deviceName,
+                        airpodsName = displayName,
                         batteryList = earbudState.toLegacyBatteryList()
                     )
                     sharedPreferences.edit { putBoolean("connection_successful", true) }
+
+                    // Trigger iOS-style Popup on case lid open (Non-Root compatible!)
+                    if (earbudState.lidOpen && !lastNonNativeLidOpen) {
+                        popupShown = false
+                        withContext(Dispatchers.Main) {
+                            showPopup(this@AirPodsService, displayName)
+                        }
+                    } else if (!earbudState.lidOpen && lastNonNativeLidOpen) {
+                        popupShown = false
+                    }
+                    lastNonNativeLidOpen = earbudState.lidOpen
+
+                    // Trigger Dynamic Island on in-ear detection (Non-Root compatible!)
+                    val anyInEar = earbudState.leftInEar || earbudState.rightInEar
+                    if (anyInEar && !lastNonNativeAnyInEar && islandWindow?.isVisible != true) {
+                        val minBudBattery = listOfNotNull(earbudState.leftBattery, earbudState.rightBattery)
+                            .minOrNull() ?: 100
+                        showIsland(this@AirPodsService, minBudBattery)
+                    } else if (!anyInEar && lastNonNativeAnyInEar && islandWindow?.isVisible == true) {
+                        withContext(Dispatchers.Main) {
+                            islandWindow?.close()
+                        }
+                    }
+                    lastNonNativeAnyInEar = anyInEar
                 } else if (!isNativeSocketConnected()) {
+                    lastNonNativeLidOpen = false
+                    lastNonNativeAnyInEar = false
+                    popupShown = false
                     updateNotificationContent(false)
                 }
             }

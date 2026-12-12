@@ -319,10 +319,16 @@ class BleContinuityFallbackBackend(
 
             val parsed = BleContinuityParser.parse(data)
             val hex = ProtocolDebugBus.formatBytesHex(data)
-            val summary = if (parsed != null) {
-                "${parsed.modelName} | L:${parsed.leftBattery ?: "-"}% R:${parsed.rightBattery ?: "-"}% C:${parsed.caseBattery ?: "-"}% | Lid:${if (parsed.lidOpen) "Open" else "Closed"} | Ear:L=${parsed.leftInEar},R=${parsed.rightInEar}"
-            } else {
-                "Type=0x%02X len=%d".format(data.firstOrNull()?.toInt()?.and(0xFF) ?: 0, data.size)
+            val isUnpairedSetupBeacon = data.size >= 3 &&
+                (data[0].toInt() and 0xFF) == BleContinuityParser.PROXIMITY_PAIRING_TYPE &&
+                (data[2].toInt() and 0xFF) == 0x00
+            val summary = when {
+                parsed != null ->
+                    "${parsed.modelName} | L:${parsed.leftBattery ?: "-"}% R:${parsed.rightBattery ?: "-"}% C:${parsed.caseBattery ?: "-"}% | Lid:${if (parsed.lidOpen) "Open" else "Closed"} | Ear:L=${parsed.leftInEar},R=${parsed.rightInEar}"
+                isUnpairedSetupBeacon ->
+                    "Pairing/Setup Beacon (07 0F 00 — MAC payload, ignored)"
+                else ->
+                    "Type=0x%02X len=%d".format(data.firstOrNull()?.toInt()?.and(0xFF) ?: 0, data.size)
             }
 
             ProtocolDebugBus.recordBleFrame(

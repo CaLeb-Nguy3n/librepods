@@ -33,12 +33,17 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
 import androidx.annotation.RequiresApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import me.kavishdevar.librepods.QuickSettingsDialogActivity
 import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.bluetooth.AACPManager
 import me.kavishdevar.librepods.bluetooth.BluetoothConnectionManager
 import me.kavishdevar.librepods.data.AirPodsNotifications
 import me.kavishdevar.librepods.data.NoiseControlMode
+import me.kavishdevar.librepods.protocol.AncMode
+import me.kavishdevar.librepods.protocol.BackendIds
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 @RequiresApi(Build.VERSION_CODES.Q)
@@ -99,7 +104,8 @@ class AirPodsQSService : TileService() {
         Log.d("AirPodsQSService", "onStartListening")
 
         val service = ServiceManager.getService()
-        isAirPodsConnected = BluetoothConnectionManager.aacpSocket?.isConnected == true
+        isAirPodsConnected = BluetoothConnectionManager.aacpSocket?.isConnected == true ||
+            service?.protocolManager?.activeState?.value?.isConnected == true
         currentAncMode = service?.getANC() ?: (NoiseControlMode.OFF.ordinal + 1)
 
         if (currentAncMode == NoiseControlMode.OFF.ordinal + 1 && !isOffModeEnabled()) {
@@ -195,10 +201,17 @@ class AirPodsQSService : TileService() {
         }
         val nextMode = getNextAncMode()
         Log.d("AirPodsQSService", "Cycling ANC mode to: $nextMode")
-        service.aacpManager.sendControlCommand(
-            AACPManager.Companion.ControlCommandIdentifiers.LISTENING_MODE.value,
-            nextMode
-        )
+        val activeBackend = service.protocolManager.activeBackend.value
+        if (activeBackend != null && activeBackend.id != BackendIds.APPLE_AAP_STRICT) {
+            CoroutineScope(Dispatchers.IO).launch {
+                service.protocolManager.setAncMode(AncMode.fromAapValue(nextMode))
+            }
+        } else {
+            service.aacpManager.sendControlCommand(
+                AACPManager.Companion.ControlCommandIdentifiers.LISTENING_MODE.value,
+                nextMode
+            )
+        }
     }
 
     private fun updateTile() {

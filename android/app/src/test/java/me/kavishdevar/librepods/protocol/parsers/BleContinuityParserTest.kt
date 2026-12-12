@@ -124,6 +124,43 @@ class BleContinuityParserTest {
     }
 
     @Test
+    fun parseRealWorld21ByteRepAirPodsProStatusPacket() {
+        // Real captured packet: 07 13 01 0E 20 75 AA 37 30 00 10 00 DA DB 5A 00 00 00 00 00 00
+        val realRepStatus = byteArrayOf(
+            0x07, 0x13, 0x01, 0x0E, 0x20, 0x75, 0xAA.toByte(), 0x37, 0x30,
+            0x00, 0x10, 0x00, 0xDA.toByte(), 0xDB.toByte(), 0x5A,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+        )
+
+        val status = BleContinuityParser.parse(realRepStatus)
+        assertNotNull(status)
+        status!!
+
+        assertEquals("AirPods Pro", status.modelName)
+        assertEquals(100, status.leftBattery)
+        assertEquals(100, status.rightBattery)
+        assertEquals(70, status.caseBattery)
+        assertTrue(status.leftCharging)
+        assertTrue(status.rightCharging)
+        assertFalse(status.caseCharging)
+        assertTrue(status.lidOpen)
+        assertFalse(status.leftInEar)
+        assertFalse(status.rightInEar)
+    }
+
+    @Test
+    fun ignoreUnpairedSetupBeaconContainingMacAddress() {
+        // Real captured setup/pairing packet where bytes 5..10 are MAC 21:2A:F1:CC:82:48:
+        // 07 0F 00 0E 20 21 2A F1 CC 82 48 F5 D8 DB 5A 0A 00
+        val setupBeacon = byteArrayOf(
+            0x07, 0x0F, 0x00, 0x0E, 0x20,
+            0x21, 0x2A, 0xF1.toByte(), 0xCC.toByte(), 0x82.toByte(), 0x48,
+            0xF5.toByte(), 0xD8.toByte(), 0xDB.toByte(), 0x5A, 0x0A, 0x00
+        )
+        assertNull(BleContinuityParser.parse(setupBeacon))
+    }
+
+    @Test
     fun ignoreNonProximityPairingAppleAdvertisement() {
         val nearbyInfoPayload = byteArrayOf(
             0x10, 0x05, 0x01, 0x1C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00

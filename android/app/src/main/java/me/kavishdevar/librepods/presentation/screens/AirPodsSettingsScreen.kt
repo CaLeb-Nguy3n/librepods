@@ -293,6 +293,14 @@ fun AirPodsSettingsScreen(
                         protocolName = protoState.protocolName,
                         chipName = protoState.chipName
                     )
+                    if (!isNativeBackend) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LiveSensorStatusRow(
+                            lidOpen = protoState.lidOpen,
+                            leftInEar = protoState.leftInEar,
+                            rightInEar = protoState.rightInEar
+                        )
+                    }
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }
@@ -347,14 +355,12 @@ fun AirPodsSettingsScreen(
                 }
             }
 
-            if (isNativeBackend || DeviceCapability.RENAME in protoCaps) {
-                item(key = "name") {
-                    StyledListItem(
-                        name = stringResource(R.string.name),
-                        description = deviceName.text,
-                        onClick = navigateToRename,
-                    )
-                }
+            item(key = "name") {
+                StyledListItem(
+                    name = stringResource(R.string.name),
+                    description = deviceName.text,
+                    onClick = navigateToRename,
+                )
             }
 
             val hasHearingAidCapability =
@@ -1063,6 +1069,49 @@ private fun ProtocolStatusBadge(
                     fontWeight = FontWeight.SemiBold
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveSensorStatusRow(
+    lidOpen: Boolean,
+    leftInEar: Boolean,
+    rightInEar: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val lidLabel = if (lidOpen) "Case Open" else "Case Closed"
+        val earLabel = when {
+            leftInEar && rightInEar -> "Both In-Ear"
+            leftInEar -> "Left In-Ear"
+            rightInEar -> "Right In-Ear"
+            else -> "Not In-Ear"
+        }
+        Surface(
+            color = if (lidOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(50)
+        ) {
+            Text(
+                text = lidLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (lidOpen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
+        }
+        Surface(
+            color = if (leftInEar || rightInEar) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(50)
+        ) {
+            Text(
+                text = earLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (leftInEar || rightInEar) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            )
         }
     }
 }
