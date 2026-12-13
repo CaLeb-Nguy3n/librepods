@@ -25,6 +25,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,7 +50,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -90,9 +93,12 @@ import com.kyant.backdrop.highlight.Highlight
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import me.kavishdevar.librepods.R
+import me.kavishdevar.librepods.audio.EqPreset
 import me.kavishdevar.librepods.presentation.components.StyledButton
 import me.kavishdevar.librepods.presentation.components.StyledList
 import me.kavishdevar.librepods.presentation.components.StyledListItem
+import me.kavishdevar.librepods.presentation.components.StyledSlider
+import me.kavishdevar.librepods.protocol.BackendIds
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LibrePodsTheme
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
@@ -121,7 +127,11 @@ fun EqualizerRoute(viewModel: AirPodsViewModel) {
             topPadding = topPadding,
             bottomPadding = bottomPadding,
             setCustomEqEnabled = viewModel::setCustomEqEnabled,
-            setCustomEq = viewModel::setCustomEq
+            setCustomEq = viewModel::setCustomEq,
+            applyEqPreset = viewModel::applyEqPreset,
+            setBassBoostPercent = viewModel::setBassBoostPercent,
+            setLoudnessPercent = viewModel::setLoudnessPercent,
+            resetSystemAudioEffects = viewModel::resetSystemAudioEffects
         )
     }
 }
@@ -133,9 +143,16 @@ fun EqualizerScreen(
     topPadding: Dp = 16.dp,
     bottomPadding: Dp = 16.dp,
     setCustomEqEnabled: (Boolean) -> Unit,
-    setCustomEq: (Int, Int, Int) -> Unit
+    setCustomEq: (Int, Int, Int) -> Unit,
+    applyEqPreset: (EqPreset) -> Unit = {},
+    setBassBoostPercent: (Int) -> Unit = {},
+    setLoudnessPercent: (Int) -> Unit = {},
+    resetSystemAudioEffects: () -> Unit = {}
 ) {
     val customEq = state.customEq
+    val fxState = state.systemAudioState
+    val isNativeBackend = state.earbudState.backendId.isEmpty() ||
+        state.earbudState.backendId == BackendIds.APPLE_AAP_STRICT
 
     val scrollState = rememberScrollState()
 
@@ -167,17 +184,38 @@ fun EqualizerScreen(
                 .debounce(100.milliseconds) // cool, should've been using this since the very beginning
                 .collect { (lowF, midF, highF) ->
                     val low =
-                        100 - ((lowF / (2 * maxOffset) + 0.5f) * 100).roundToInt()
+                        (100 - ((lowF / (2 * maxOffset) + 0.5f) * 100).roundToInt()).coerceIn(0, 100)
                     val mid =
-                        100 - ((midF / (2 * maxOffset) + 0.5f) * 100).roundToInt()
+                        (100 - ((midF / (2 * maxOffset) + 0.5f) * 100).roundToInt()).coerceIn(0, 100)
                     val high =
-                        100 - ((highF / (2 * maxOffset) + 0.5f) * 100).roundToInt()
+                        (100 - ((highF / (2 * maxOffset) + 0.5f) * 100).roundToInt()).coerceIn(0, 100)
 
-                    setCustomEq(low, mid, high)
+                    if (low != customEq.low || mid != customEq.mid || high != customEq.high) {
+                        setCustomEq(low, mid, high)
+                    }
                 }
         }
 
         Spacer(modifier = Modifier.height(topPadding))
+
+        if (!isNativeBackend) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (fxState.equalizerAttached && fxState.bandCount > 0) {
+                        stringResource(R.string.audiofx_active_status, fxState.bandCount)
+                    } else {
+                        stringResource(R.string.audiofx_ready_status)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+            }
+        }
 
         val enabled = customEq.isEnabled()
 
@@ -195,7 +233,36 @@ fun EqualizerScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        if (!isNativeBackend) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.eq_presets),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        EqPreset.FLAT,
+                        EqPreset.BASS_BOOST,
+                        EqPreset.VOCAL,
+                        EqPreset.TREBLE,
+                        EqPreset.CINEMA
+                    ).forEach { preset ->
+                        FilterChip(
+                            selected = fxState.preset == preset && (preset == EqPreset.FLAT || enabled),
+                            onClick = { applyEqPreset(preset) },
+                            label = { Text(preset.label) }
+                        )
+                    }
+                }
+            }
+        }
 
         Crossfade (
             customEq.isEnabled()
@@ -213,13 +280,20 @@ fun EqualizerScreen(
                     highOffset = offsets[2]
                 )
 
-                val resetButtonEnabled = remember { derivedStateOf { !offsets.all { it.floatValue == 0f } } }
+                val resetButtonEnabled = remember(fxState.bassBoostPercent, fxState.loudnessPercent) {
+                    derivedStateOf {
+                        !offsets.all { it.floatValue == 0f } ||
+                            fxState.bassBoostPercent > 0 ||
+                            fxState.loudnessPercent > 0
+                    }
+                }
 
                 StyledButton(
                     onClick = {
                         offsets[0].floatValue = 0f
                         offsets[1].floatValue = 0f
                         offsets[2].floatValue = 0f
+                        resetSystemAudioEffects()
                     },
                     backdrop = rememberLayerBackdrop(),
                     modifier = Modifier.fillMaxWidth(),
@@ -232,6 +306,28 @@ fun EqualizerScreen(
                     )
                 }
             }
+        }
+
+        if (!isNativeBackend) {
+            StyledSlider(
+                label = "${stringResource(R.string.bass_boost)} (${fxState.bassBoostPercent}%)",
+                value = fxState.bassBoostPercent.toFloat(),
+                onValueChange = { setBassBoostPercent(it.roundToInt()) },
+                valueRange = 0f..100f,
+                startLabel = "0%",
+                endLabel = "100%",
+                independent = true
+            )
+
+            StyledSlider(
+                label = "${stringResource(R.string.loudness_enhancer)} (+${(fxState.loudnessPercent * 12) / 100} dB)",
+                value = fxState.loudnessPercent.toFloat(),
+                onValueChange = { setLoudnessPercent(it.roundToInt()) },
+                valueRange = 0f..100f,
+                startLabel = "0 dB",
+                endLabel = "+12 dB",
+                independent = true
+            )
         }
 
         Spacer(modifier = Modifier.height(bottomPadding))

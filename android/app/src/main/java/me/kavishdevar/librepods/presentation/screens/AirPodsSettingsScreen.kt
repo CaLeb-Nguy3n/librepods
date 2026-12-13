@@ -21,10 +21,14 @@
 package me.kavishdevar.librepods.presentation.screens
 
 // import me.kavishdevar.librepods.utils.RadareOffsetFinder
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context.MODE_PRIVATE
 import android.content.Intent
 import android.content.SharedPreferences
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -119,7 +123,9 @@ import me.kavishdevar.librepods.presentation.components.MaterialButtonStyle
 import me.kavishdevar.librepods.presentation.components.NoiseControlSettings
 import me.kavishdevar.librepods.presentation.components.PressAndHoldSettings
 import me.kavishdevar.librepods.presentation.components.StyledButton
+import me.kavishdevar.librepods.presentation.components.StyledList
 import me.kavishdevar.librepods.presentation.components.StyledListItem
+import me.kavishdevar.librepods.presentation.components.StyledSlider
 import me.kavishdevar.librepods.presentation.components.StyledToggle
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LibrePodsTheme
@@ -132,6 +138,7 @@ import me.kavishdevar.librepods.protocol.DeviceCapability
 import java.util.concurrent.TimeUnit
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
 
 @Composable
@@ -199,7 +206,13 @@ fun AirPodsSettingsRoute(
 
             activateDemoMode = viewModel::activateDemoMode,
             reconnectFromSavedMac = viewModel::reconnectFromSavedMac,
-            dismissNonRootBanner = viewModel::dismissNonRootBanner
+            dismissNonRootBanner = viewModel::dismissNonRootBanner,
+            hasRecordAudioPermission = viewModel::hasRecordAudioPermission,
+            setSoftwareConversationAwareness = viewModel::setSoftwareConversationAwareness,
+            setConversationSensitivity = viewModel::setConversationSensitivity,
+            setLiveListenEnabled = viewModel::setLiveListenEnabled,
+            setLiveListenGainPercent = viewModel::setLiveListenGainPercent,
+            setLiveListenLowCutEnabled = viewModel::setLiveListenLowCutEnabled
         )
     }
 }
@@ -243,8 +256,31 @@ fun AirPodsSettingsScreen(
         activateDemoMode: () -> Unit,
         reconnectFromSavedMac: () -> Unit,
         dismissNonRootBanner: () -> Unit = {},
+        hasRecordAudioPermission: () -> Boolean = { false },
+        setSoftwareConversationAwareness: (Boolean) -> Boolean = { false },
+        setConversationSensitivity: (Int) -> Unit = {},
+        setLiveListenEnabled: (Boolean) -> Boolean = { false },
+        setLiveListenGainPercent: (Int) -> Unit = {},
+        setLiveListenLowCutEnabled: (Boolean) -> Unit = {},
 ) {
-    val sharedPreferences = LocalContext.current.getSharedPreferences("settings", MODE_PRIVATE)
+    val context = LocalContext.current
+    val sharedPreferences = context.getSharedPreferences("settings", MODE_PRIVATE)
+    var pendingMicAction by remember { mutableStateOf<String?>(null) }
+    val micPermissionDeniedText = stringResource(R.string.mic_permission_required_toast)
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val action = pendingMicAction
+        pendingMicAction = null
+        if (granted) {
+            when (action) {
+                "conv" -> setSoftwareConversationAwareness(true)
+                "live" -> setLiveListenEnabled(true)
+            }
+        } else {
+            Toast.makeText(context, micPermissionDeniedText, Toast.LENGTH_SHORT).show()
+        }
+    }
     var deviceName by remember {
         mutableStateOf(
             TextFieldValue(
@@ -386,7 +422,8 @@ fun AirPodsSettingsScreen(
             }
 
             val supportsListeningMode =
-                (isNativeBackend && capabilities.contains(Capability.LISTENING_MODE)) ||
+                !isNativeBackend ||
+                    capabilities.contains(Capability.LISTENING_MODE) ||
                     DeviceCapability.ANC_CONTROL in protoCaps ||
                     DeviceCapability.TRANSPARENCY_CONTROL in protoCaps
 
@@ -395,20 +432,36 @@ fun AirPodsSettingsScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                 }
                 item(key = "listening_mode") {
-                    NoiseControlSettings(
-                        showOffListeningMode = if (isNativeBackend) state.offListeningMode else true,
-                        noiseControlModeValue = state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.LISTENING_MODE]?.getOrNull(
-                            0
-                        )?.toInt() ?: 3,
-                        onNoiseControlModeChanged = {
-                            setControlCommandInt(
-                                AACPManager.Companion.ControlCommandIdentifiers.LISTENING_MODE, it
-                            )
-                        },
-                        showTransparency = isNativeBackend || DeviceCapability.TRANSPARENCY_CONTROL in protoCaps,
-                        showAdaptive = isNativeBackend || protoState.backendId == BackendIds.APPLE_AAP_TOLERANT,
-                        showNoiseCancellation = isNativeBackend || DeviceCapability.ANC_CONTROL in protoCaps
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NoiseControlSettings(
+                            showOffListeningMode = if (isNativeBackend) state.offListeningMode else true,
+                            noiseControlModeValue = state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.LISTENING_MODE]?.getOrNull(
+                                0
+                            )?.toInt() ?: 1,
+                            onNoiseControlModeChanged = {
+                                setControlCommandInt(
+                                    AACPManager.Companion.ControlCommandIdentifiers.LISTENING_MODE, it
+                                )
+                            },
+                            showTransparency = true,
+                            showAdaptive = true,
+                            showNoiseCancellation = true
+                        )
+                        if (!isNativeBackend) {
+                            val hasHardwareAnc = DeviceCapability.ANC_CONTROL in protoCaps ||
+                                DeviceCapability.TRANSPARENCY_CONTROL in protoCaps
+                            val noteText = state.listeningModeStatusNote
+                                ?: if (!hasHardwareAnc) stringResource(R.string.listening_mode_software_hint) else null
+                            if (noteText != null) {
+                                Text(
+                                    text = noteText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -480,60 +533,169 @@ fun AirPodsSettingsScreen(
                 }
             }
 
-            if (isNativeBackend || DeviceCapability.EQ_CONTROL in protoCaps) {
-                item(key = "spacer_audio") { Spacer(modifier = Modifier.height(16.dp)) }
-                item(key = "audio") {
-                    val model = state.instance?.model ?: AirPodsPro3()
-                    val adaptiveVolumeCapability =
-                        isNativeBackend && model.capabilities.contains(Capability.ADAPTIVE_VOLUME)
-                    val conversationAwarenessCapability =
-                        isNativeBackend && model.capabilities.contains(Capability.CONVERSATION_AWARENESS)
-                    val loudSoundReductionCapability =
-                        isNativeBackend && model.capabilities.contains(Capability.LOUD_SOUND_REDUCTION)
-                    val adaptiveAudioCapability =
-                        isNativeBackend && model.capabilities.contains(Capability.ADAPTIVE_VOLUME)
+            item(key = "spacer_audio") { Spacer(modifier = Modifier.height(16.dp)) }
+            item(key = "audio") {
+                val model = state.instance?.model ?: AirPodsPro3()
+                val adaptiveVolumeCapability =
+                    isNativeBackend && model.capabilities.contains(Capability.ADAPTIVE_VOLUME)
+                val conversationAwarenessCapability =
+                    !isNativeBackend || model.capabilities.contains(Capability.CONVERSATION_AWARENESS)
+                val loudSoundReductionCapability =
+                    isNativeBackend && model.capabilities.contains(Capability.LOUD_SOUND_REDUCTION)
+                val adaptiveAudioCapability =
+                    isNativeBackend && model.capabilities.contains(Capability.ADAPTIVE_VOLUME)
 
-                    val adaptiveVolumeChecked =
-                        state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.ADAPTIVE_VOLUME_CONFIG]?.getOrNull(
-                            0
-                        ) == 0x01.toByte()
-                    val conversationAwarenessChecked =
-                        state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.CONVERSATION_DETECT_CONFIG]?.getOrNull(
-                            0
-                        ) == 0x01.toByte()
+                val adaptiveVolumeChecked =
+                    state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.ADAPTIVE_VOLUME_CONFIG]?.getOrNull(
+                        0
+                    ) == 0x01.toByte()
+                val conversationAwarenessChecked = if (isNativeBackend) {
+                    (state.controlStates[AACPManager.Companion.ControlCommandIdentifiers.CONVERSATION_DETECT_CONFIG]?.getOrNull(
+                        0
+                    ) == 0x01.toByte()) && state.isPremium
+                } else {
+                    state.micAudioState.conversationAwarenessEnabled
+                }
 
-                    AudioSettings(
-                        adaptiveVolumeCapability = adaptiveVolumeCapability,
-                        conversationAwarenessCapability = conversationAwarenessCapability,
-                        loudSoundReductionCapability = loudSoundReductionCapability,
-                        adaptiveAudioCapability = adaptiveAudioCapability,
-                        customEqCapability = isNativeBackend || DeviceCapability.EQ_CONTROL in protoCaps,
-                        adaptiveVolumeChecked = adaptiveVolumeChecked,
-                        onAdaptiveVolumeCheckedChange = { checked ->
-                            setControlCommandBoolean(
-                                AACPManager.Companion.ControlCommandIdentifiers.ADAPTIVE_VOLUME_CONFIG,
-                                checked
-                            )
-                        },
-                        conversationAwarenessChecked = conversationAwarenessChecked && state.isPremium,
-                        onConversationAwarenessCheckedChange = { checked ->
+                AudioSettings(
+                    adaptiveVolumeCapability = adaptiveVolumeCapability,
+                    conversationAwarenessCapability = conversationAwarenessCapability,
+                    loudSoundReductionCapability = loudSoundReductionCapability,
+                    adaptiveAudioCapability = adaptiveAudioCapability,
+                    customEqCapability = true,
+                    adaptiveVolumeChecked = adaptiveVolumeChecked,
+                    onAdaptiveVolumeCheckedChange = { checked ->
+                        setControlCommandBoolean(
+                            AACPManager.Companion.ControlCommandIdentifiers.ADAPTIVE_VOLUME_CONFIG,
+                            checked
+                        )
+                    },
+                    conversationAwarenessChecked = conversationAwarenessChecked,
+                    onConversationAwarenessCheckedChange = { checked ->
+                        if (isNativeBackend) {
                             setControlCommandBoolean(
                                 AACPManager.Companion.ControlCommandIdentifiers.CONVERSATION_DETECT_CONFIG,
                                 checked
                             )
+                        } else {
+                            if (checked && !hasRecordAudioPermission()) {
+                                pendingMicAction = "conv"
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            } else {
+                                setSoftwareConversationAwareness(checked)
+                            }
+                        }
+                    },
+                    loudSoundReductionChecked = state.loudSoundReductionEnabled,
+                    onLoudSoundReductionCheckedChange = { checked ->
+                        setATTCharacteristicValue(
+                            ATTHandles.LOUD_SOUND_REDUCTION,
+                            byteArrayOf(if (checked) 0x01.toByte() else 0x00.toByte())
+                        )
+                    },
+                    navigateToAdaptiveStrength = navigateToAdaptiveStrength,
+                    navigateToEqualizer = navigateToEqualizer,
+                    vendorIdHook = state.vendorIdHook,
+                    isPremium = if (isNativeBackend) state.isPremium else true,
+                    conversationAwarenessDescription = if (!isNativeBackend) {
+                        stringResource(R.string.conversation_awareness_mic_description)
+                    } else null
+                )
+            }
+
+            if (!isNativeBackend && state.micAudioState.conversationAwarenessEnabled) {
+                item(key = "sw_conv_status") {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    val speaking = state.micAudioState.isSpeakingDetected
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (speaking) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
                         },
-                        loudSoundReductionChecked = state.loudSoundReductionEnabled,
-                        onLoudSoundReductionCheckedChange = { checked ->
-                            setATTCharacteristicValue(
-                                ATTHandles.LOUD_SOUND_REDUCTION,
-                                byteArrayOf(if (checked) 0x01.toByte() else 0x00.toByte())
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (speaking) {
+                                    stringResource(R.string.conversation_awareness_speaking)
+                                } else {
+                                    stringResource(R.string.conversation_awareness_listening)
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (speaking) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
-                        },
-                        navigateToAdaptiveStrength = navigateToAdaptiveStrength,
-                        navigateToEqualizer = navigateToEqualizer,
-                        vendorIdHook = state.vendorIdHook,
-                        isPremium = state.isPremium
+                            Text(
+                                text = "${state.micAudioState.liveMicDb.roundToInt()} dB",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    StyledSlider(
+                        label = stringResource(R.string.conversation_awareness_sensitivity),
+                        value = state.micAudioState.conversationSensitivity.toFloat(),
+                        onValueChange = { setConversationSensitivity(it.roundToInt()) },
+                        valueRange = 0f..100f,
+                        startLabel = "0%",
+                        endLabel = "100%",
+                        independent = true
                     )
+                }
+            }
+
+            if (!isNativeBackend) {
+                item(key = "spacer_live_listen") { Spacer(modifier = Modifier.height(16.dp)) }
+                item(key = "live_listen") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        StyledList(title = stringResource(R.string.live_listen_title)) {
+                            StyledToggle(
+                                label = stringResource(R.string.live_listen_title),
+                                description = stringResource(R.string.live_listen_description),
+                                checked = state.micAudioState.liveListenEnabled,
+                                onCheckedChange = { checked ->
+                                    if (checked && !hasRecordAudioPermission()) {
+                                        pendingMicAction = "live"
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    } else {
+                                        setLiveListenEnabled(checked)
+                                    }
+                                }
+                            )
+                            if (state.micAudioState.liveListenEnabled) {
+                                StyledToggle(
+                                    label = stringResource(R.string.live_listen_low_cut),
+                                    description = stringResource(R.string.live_listen_low_cut_description),
+                                    checked = state.micAudioState.liveListenLowCutEnabled,
+                                    onCheckedChange = setLiveListenLowCutEnabled
+                                )
+                            }
+                        }
+                        if (state.micAudioState.liveListenEnabled) {
+                            StyledSlider(
+                                label = stringResource(R.string.live_listen_gain),
+                                value = state.micAudioState.liveListenGainPercent.toFloat(),
+                                onValueChange = { setLiveListenGainPercent(it.roundToInt()) },
+                                valueRange = 0f..100f,
+                                startLabel = "0%",
+                                endLabel = "100%",
+                                independent = true
+                            )
+                        }
+                    }
                 }
             }
 

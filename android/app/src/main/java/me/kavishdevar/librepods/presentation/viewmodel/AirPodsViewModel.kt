@@ -57,7 +57,11 @@ import me.kavishdevar.librepods.data.StemAction
 import me.kavishdevar.librepods.data.XposedRemotePrefProvider
 import me.kavishdevar.librepods.protocol.AncMode
 import me.kavishdevar.librepods.protocol.BackendIds
+import me.kavishdevar.librepods.audio.EqPreset
+import me.kavishdevar.librepods.audio.MicAudioState
+import me.kavishdevar.librepods.audio.SystemAudioEffectsState
 import me.kavishdevar.librepods.protocol.ConnectionStatus
+import me.kavishdevar.librepods.protocol.DeviceCapability
 import me.kavishdevar.librepods.protocol.EarbudState
 import me.kavishdevar.librepods.protocol.backends.AppleAapStrictBackend
 import me.kavishdevar.librepods.services.AirPodsService
@@ -112,7 +116,10 @@ data class AirPodsUiState(
     val customEq: CustomEq = CustomEq(1, 50, 50, 50), // disabled
 
     val earbudState: EarbudState = EarbudState(),
-    val showNonRootBanner: Boolean = false
+    val showNonRootBanner: Boolean = false,
+    val systemAudioState: SystemAudioEffectsState = SystemAudioEffectsState(),
+    val micAudioState: MicAudioState = MicAudioState(),
+    val listeningModeStatusNote: String? = null
 )
 
 val demoInstance = AirPodsInstance(
@@ -243,11 +250,51 @@ class AirPodsViewModel(
         observeSharedPreferences()
         observeBilling()
         observeProtocolManager()
+        observeSystemAudioEffects()
+        observeMicAudioEngine()
         if (isDemoMode) activateDemoMode()
         isReady = true
     }
 
     private var protocolObserverJob: Job? = null
+    private var audioEffectsObserverJob: Job? = null
+    private var micAudioObserverJob: Job? = null
+
+    private fun observeSystemAudioEffects() {
+        audioEffectsObserverJob?.cancel()
+        audioEffectsObserverJob = viewModelScope.launch {
+            service.systemAudioEffectsManager.state.collect { fxState ->
+                if (isDemoMode) return@collect
+                _uiState.update { current ->
+                    val isNative = current.earbudState.backendId.isEmpty() ||
+                        current.earbudState.backendId == BackendIds.APPLE_AAP_STRICT
+                    if (isNative) {
+                        current.copy(systemAudioState = fxState)
+                    } else {
+                        current.copy(
+                            systemAudioState = fxState,
+                            customEq = CustomEq(
+                                state = if (fxState.eqEnabled) 2 else 1,
+                                low = fxState.low,
+                                mid = fxState.mid,
+                                high = fxState.high
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeMicAudioEngine() {
+        micAudioObserverJob?.cancel()
+        micAudioObserverJob = viewModelScope.launch {
+            service.softwareMicAudioEngine.state.collect { micState ->
+                if (isDemoMode) return@collect
+                _uiState.update { it.copy(micAudioState = micState) }
+            }
+        }
+    }
 
     private fun observeProtocolManager() {
         protocolObserverJob?.cancel()
@@ -263,13 +310,21 @@ class AirPodsViewModel(
                                 BluetoothConnectionManager.aacpSocket?.isConnected == true
                         )
                     } else if (protoState.isConnected) {
-                        val ancByte = byteArrayOf(protoState.ancMode.toAapValue().toByte())
+                        val hasHardwareAnc = DeviceCapability.ANC_CONTROL in protoState.capabilities ||
+                            DeviceCapability.TRANSPARENCY_CONTROL in protoState.capabilities
+                        val resolvedAnc = if (hasHardwareAnc) {
+                            protoState.ancMode.toAapValue()
+                        } else {
+                            current.controlStates[ControlCommandIdentifiers.LISTENING_MODE]
+                                ?.getOrNull(0)?.toInt() ?: current.ancMode
+                        }
+                        val ancByte = byteArrayOf(resolvedAnc.toByte())
                         current.copy(
                             earbudState = protoState,
                             isLocallyConnected = true,
                             deviceName = protoState.deviceName ?: current.deviceName,
                             battery = protoState.toLegacyBatteryList(),
-                            ancMode = protoState.ancMode.toAapValue(),
+                            ancMode = resolvedAnc,
                             controlStates = current.controlStates +
                                 (ControlCommandIdentifiers.LISTENING_MODE to ancByte),
                             modelName = protoState.chipName ?: protoState.protocolName,
@@ -328,7 +383,13 @@ class AirPodsViewModel(
         require(mid in 0..100)
         require(high in 0..100)
         val updatedEq = _uiState.value.customEq.copy(low = low, mid = mid, high = high)
-        service.aacpManager.sendCustomEqPacket(updatedEq)
+        val isNative = _uiState.value.earbudState.backendId.isEmpty() ||
+            _uiState.value.earbudState.backendId == BackendIds.APPLE_AAP_STRICT
+        if (isNative && BluetoothConnectionManager.aacpSocket?.isConnected == true) {
+            service.aacpManager.sendCustomEqPacket(updatedEq)
+        } else if (this::service.isInitialized) {
+            service.systemAudioEffectsManager.set3BandEq(low, mid, high, EqPreset.CUSTOM)
+        }
         _uiState.update {
             it.copy(
                 customEq = updatedEq
@@ -337,12 +398,67 @@ class AirPodsViewModel(
     }
 
     fun setCustomEqEnabled(enabled: Boolean) {
-        service.aacpManager.sendCustomEqPacket(_uiState.value.customEq.copy(state = if (enabled) 2 else 1))
+        val isNative = _uiState.value.earbudState.backendId.isEmpty() ||
+            _uiState.value.earbudState.backendId == BackendIds.APPLE_AAP_STRICT
+        if (isNative && BluetoothConnectionManager.aacpSocket?.isConnected == true) {
+            service.aacpManager.sendCustomEqPacket(_uiState.value.customEq.copy(state = if (enabled) 2 else 1))
+        } else if (this::service.isInitialized) {
+            service.systemAudioEffectsManager.setEqEnabled(enabled)
+        }
         _uiState.update {
             it.copy(
                 customEq = it.customEq.copy(state = if (enabled) 2 else 1)
             )
         }
+    }
+
+    fun applyEqPreset(preset: EqPreset) {
+        if (!this::service.isInitialized) return
+        service.systemAudioEffectsManager.applyPreset(preset)
+    }
+
+    fun setBassBoostPercent(percent: Int) {
+        if (!this::service.isInitialized) return
+        service.systemAudioEffectsManager.setBassBoostPercent(percent)
+    }
+
+    fun setLoudnessPercent(percent: Int) {
+        if (!this::service.isInitialized) return
+        service.systemAudioEffectsManager.setLoudnessPercent(percent)
+    }
+
+    fun resetSystemAudioEffects() {
+        if (!this::service.isInitialized) return
+        service.systemAudioEffectsManager.resetAll()
+    }
+
+    fun hasRecordAudioPermission(): Boolean {
+        return this::service.isInitialized && service.softwareMicAudioEngine.hasRecordAudioPermission()
+    }
+
+    fun setSoftwareConversationAwareness(enabled: Boolean): Boolean {
+        if (!this::service.isInitialized) return false
+        return service.softwareMicAudioEngine.setConversationAwarenessEnabled(enabled)
+    }
+
+    fun setConversationSensitivity(percent: Int) {
+        if (!this::service.isInitialized) return
+        service.softwareMicAudioEngine.setConversationSensitivity(percent)
+    }
+
+    fun setLiveListenEnabled(enabled: Boolean): Boolean {
+        if (!this::service.isInitialized) return false
+        return service.softwareMicAudioEngine.setLiveListenEnabled(enabled)
+    }
+
+    fun setLiveListenGainPercent(percent: Int) {
+        if (!this::service.isInitialized) return
+        service.softwareMicAudioEngine.setLiveListenGainPercent(percent)
+    }
+
+    fun setLiveListenLowCutEnabled(enabled: Boolean) {
+        if (!this::service.isInitialized) return
+        service.softwareMicAudioEngine.setLiveListenLowCutEnabled(enabled)
     }
 
     override fun onCleared() {
@@ -478,14 +594,41 @@ class AirPodsViewModel(
             val active = service.protocolManager.activeBackend.value
             if (active != null && active.id != BackendIds.APPLE_AAP_STRICT) {
                 val targetAnc = AncMode.fromAapValue(value)
-                viewModelScope.launch(Dispatchers.IO) {
-                    service.protocolManager.setAncMode(targetAnc)
-                }
                 _uiState.update {
                     it.copy(
                         ancMode = value,
                         controlStates = it.controlStates + (identifier to byteArrayOf(value.toByte()))
                     )
+                }
+                viewModelScope.launch(Dispatchers.IO) {
+                    val result = service.protocolManager.setAncMode(targetAnc)
+                    val note: String? = if (result.isSuccess) {
+                        null
+                    } else {
+                        when (targetAnc) {
+                            AncMode.TRANSPARENCY -> {
+                                if (service.softwareMicAudioEngine.hasRecordAudioPermission()) {
+                                    service.softwareMicAudioEngine.setLiveListenEnabled(true)
+                                    "Software Transparency (Live Listen via mic) active"
+                                } else {
+                                    "BLE-only chip: enable Live Listen below & grant Mic permission for software transparency"
+                                }
+                            }
+                            AncMode.OFF -> {
+                                if (service.softwareMicAudioEngine.state.value.liveListenEnabled) {
+                                    service.softwareMicAudioEngine.setLiveListenEnabled(false)
+                                }
+                                null
+                            }
+                            AncMode.NOISE_CANCELLATION, AncMode.ADAPTIVE -> {
+                                if (service.softwareMicAudioEngine.state.value.liveListenEnabled) {
+                                    service.softwareMicAudioEngine.setLiveListenEnabled(false)
+                                }
+                                "Hardware ANC command unsupported on read-only BLE (${active.displayName})"
+                            }
+                        }
+                    }
+                    _uiState.update { it.copy(listeningModeStatusNote = note) }
                 }
                 return
             }

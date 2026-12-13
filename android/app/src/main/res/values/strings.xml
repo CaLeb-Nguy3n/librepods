@@ -299,4 +299,21 @@
     <string name="dismiss">Dismiss</string>
     <string name="copy_full_debug_log">Copy Full Debug Log</string>
     <string name="debug_log_copied">Full debug log copied to clipboard</string>
+    <string name="live_listen_title">Software Transparency (Live Listen)</string>
+    <string name="live_listen_description">Stream ambient sound from microphone into your earbuds</string>
+    <string name="live_listen_gain">Ambient Amplification</string>
+    <string name="live_listen_low_cut">Wind &amp; Rumble Filter</string>
+    <string name="live_listen_low_cut_description">Reduce low-frequency background noise while listening</string>
+    <string name="conversation_awareness_mic_description">Use microphone to detect your voice and automatically lower or pause music</string>
+    <string name="conversation_awareness_sensitivity">Voice Detection Sensitivity</string>
+    <string name="conversation_awareness_listening">Listening for your voice…</string>
+    <string name="conversation_awareness_speaking">Voice detected — lowering media</string>
+    <string name="mic_permission_required_toast">Microphone permission is required for this feature</string>
+    <string name="audio_effects_section">Sound &amp; AudioFX</string>
+    <string name="eq_presets">Sound Presets</string>
+    <string name="bass_boost">Bass Boost</string>
+    <string name="loudness_enhancer">Volume Boost (Loudness)</string>
+    <string name="audiofx_active_status">Android System AudioFX active (%1$d bands)</string>
+    <string name="audiofx_ready_status">Android System AudioFX ready — adjust sliders below</string>
+    <string name="listening_mode_software_hint">Non-Root mode: sends hardware command if supported; Transparency can use Mic Live Listen.</string>
 </resources>

@@ -44,6 +44,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.content.res.Resources
 import android.graphics.Color
 import android.media.AudioManager
@@ -85,6 +86,8 @@ import kotlinx.coroutines.withTimeout
 import me.kavishdevar.librepods.BuildConfig
 import me.kavishdevar.librepods.MainActivity
 import me.kavishdevar.librepods.R
+import me.kavishdevar.librepods.audio.SoftwareMicAudioEngine
+import me.kavishdevar.librepods.audio.SystemAudioEffectsManager
 import me.kavishdevar.librepods.bluetooth.AACPManager
 import me.kavishdevar.librepods.bluetooth.AACPManager.Companion.StemPressType
 import me.kavishdevar.librepods.bluetooth.ATTHandles
@@ -173,6 +176,9 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     lateinit var attManager: ATTManagerv2
     lateinit var appleAapStrictBackend: AppleAapStrictBackend
     lateinit var protocolManager: ProtocolManager
+    lateinit var systemAudioEffectsManager: SystemAudioEffectsManager
+    lateinit var softwareMicAudioEngine: SoftwareMicAudioEngine
+    private var foregroundNotification: Notification? = null
     var airpodsInstance: AirPodsInstance? = null
     var cameraActive = false
     private var disconnectedBecauseReversed = false
@@ -463,6 +469,11 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             context = applicationContext,
             sharedPreferences = sharedPreferences,
             backends = createProtocolBackends()
+        )
+        systemAudioEffectsManager = SystemAudioEffectsManager(applicationContext)
+        softwareMicAudioEngine = SoftwareMicAudioEngine(
+            context = applicationContext,
+            onMicActiveChanged = { active -> updateForegroundServiceTypes(active) }
         )
         observeProtocolManagerState()
 
@@ -960,6 +971,7 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
     private var protocolStateJob: Job? = null
     private var lastNonNativeLidOpen: Boolean = false
     private var lastNonNativeAnyInEar: Boolean = false
+    private var lastNonNativeConnected: Boolean = false
 
     private fun observeProtocolManagerState() {
         protocolStateJob?.cancel()
@@ -969,6 +981,15 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     return@collect
                 }
                 if (earbudState.isConnected) {
+                    if (!lastNonNativeConnected) {
+                        lastNonNativeConnected = true
+                        if (this@AirPodsService::systemAudioEffectsManager.isInitialized) {
+                            systemAudioEffectsManager.applySavedIfEnabled()
+                        }
+                        if (this@AirPodsService::softwareMicAudioEngine.isInitialized) {
+                            softwareMicAudioEngine.restoreOnConnect()
+                        }
+                    }
                     val left = earbudState.leftBattery ?: 0
                     val right = earbudState.rightBattery ?: 0
                     val caseBatt = earbudState.caseBattery ?: 0
@@ -1022,6 +1043,12 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
                     }
                     lastNonNativeAnyInEar = anyInEar
                 } else if (!isNativeSocketConnected()) {
+                    if (lastNonNativeConnected) {
+                        lastNonNativeConnected = false
+                        if (this@AirPodsService::softwareMicAudioEngine.isInitialized) {
+                            softwareMicAudioEngine.stopAll()
+                        }
+                    }
                     lastNonNativeLidOpen = false
                     lastNonNativeAnyInEar = false
                     popupShown = false
@@ -1975,11 +2002,36 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
             .setContentText("Useless notification, disable it by clicking on it.")
             .setContentIntent(pendingIntentNotifDisable).setCategory(Notification.CATEGORY_SERVICE)
             .setPriority(NotificationCompat.PRIORITY_LOW).setOngoing(true).build()
+        foregroundNotification = notification
 
         try {
-            startForeground(1, notification)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            } else {
+                startForeground(1, notification)
+            }
         } catch (e: Exception) {
             e.printStackTrace()
+        }
+    }
+
+    private fun updateForegroundServiceTypes(includeMicrophone: Boolean) {
+        val notif = foregroundNotification ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val canUseMic = includeMicrophone &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val types = if (canUseMic) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        } else {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+        }
+        Handler(Looper.getMainLooper()).post {
+            try {
+                startForeground(1, notif, types)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to update foreground service type (mic=$canUseMic): ${e.message}")
+            }
         }
     }
 
@@ -3363,6 +3415,20 @@ class AirPodsService : Service(), SharedPreferences.OnSharedPreferenceChangeList
         if (this::protocolManager.isInitialized) {
             try {
                 protocolManager.shutdown()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+        if (this::softwareMicAudioEngine.isInitialized) {
+            try {
+                softwareMicAudioEngine.shutdown()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+        if (this::systemAudioEffectsManager.isInitialized) {
+            try {
+                systemAudioEffectsManager.release()
             } catch (e: Exception) {
                 e.printStackTrace()
             }

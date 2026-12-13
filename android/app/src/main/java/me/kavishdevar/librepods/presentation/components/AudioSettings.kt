@@ -46,9 +46,10 @@ fun AudioSettings(
     navigateToEqualizer: () -> Unit,
 
     vendorIdHook: Boolean,
-    isPremium: Boolean
+    isPremium: Boolean,
+    conversationAwarenessDescription: String? = null
 ) {
-    if (adaptiveVolumeCapability || conversationAwarenessCapability || loudSoundReductionCapability || adaptiveAudioCapability) {
+    if (adaptiveVolumeCapability || conversationAwarenessCapability || loudSoundReductionCapability || adaptiveAudioCapability || customEqCapability) {
         StyledList(title = stringResource(R.string.audio)) {
             if (adaptiveVolumeCapability) {
                 StyledToggle(
@@ -63,7 +64,8 @@ fun AudioSettings(
             if (conversationAwarenessCapability) {
                 StyledToggle(
                     label = stringResource(R.string.conversation_awareness),
-                    description = stringResource(R.string.conversation_awareness_description),
+                    description = conversationAwarenessDescription
+                        ?: stringResource(R.string.conversation_awareness_description),
                     checked = conversationAwarenessChecked,
                     onCheckedChange = onConversationAwarenessCheckedChange,
                     enabled = isPremium,
