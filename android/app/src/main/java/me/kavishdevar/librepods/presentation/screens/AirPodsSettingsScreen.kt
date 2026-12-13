@@ -165,8 +165,9 @@ fun AirPodsSettingsRoute(
     val state by viewModel.uiState.collectAsState()
 
     val m3eEnabled = LocalDesignSystem.current == DesignSystem.Material
+    val liquidGlass = LocalLiquidGlassEnabled.current
     val topPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + if (m3eEnabled) 0.dp else 84.dp
-    val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp
+    val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (liquidGlass) 104.dp else 12.dp
 
     Box (
         modifier = Modifier

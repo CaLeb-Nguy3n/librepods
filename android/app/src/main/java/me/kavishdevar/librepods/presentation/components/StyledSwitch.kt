@@ -75,6 +75,10 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassReduced
+import me.kavishdevar.librepods.presentation.theme.drawMeeTubeSpecularRim
+import me.kavishdevar.librepods.presentation.theme.rememberMeeTubeRimShader
 import kotlin.math.abs
 
 @Composable
@@ -84,6 +88,9 @@ fun StyledSwitch(
     enabled: Boolean = true,
 ) {
     val isDarkTheme = isSystemInDarkTheme()
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val reduced = LocalLiquidGlassReduced.current
+    val (rimShader, rimBrush) = rememberMeeTubeRimShader()
     val haptics = LocalHapticFeedback.current
 
     val onColor = if (enabled) Color(0xFF34C759) else if (isDarkTheme) Color(0xFF5B5B5E) else Color(0xFFD1D1D6)
@@ -222,25 +229,15 @@ fun StyledSwitch(
                     },
                     layerBlock = {
                         val progress = progressAnimation.value
-                        val scale = lerp(1f, 1.5f, progress)
+                        val baseScale = if (liquidGlass && !reduced) 1.12f else 1f
+                        val scale = lerp(baseScale, 1.48f, progress)
                         scaleX = scale
                         scaleY = scale
                     },
                     onDrawBackdrop = { drawScope ->
-                        drawIntoCanvas { canvas ->
-                            canvas.save()
-                            canvas.drawRect(
-                                left = 0f,
-                                top = 0f,
-                                right = size.width,
-                                bottom = size.height,
-                                paint = Paint().apply {
-                                    color = if (isDarkTheme) Color(0xFF1C1C1E) else Color(0xFFF2F2F7)
-                                }
-                            )
-                            scale(0.7f) {
-                                drawScope()
-                            }
+                        drawRect(if (isDarkTheme) Color(0xFF0E0E10) else Color(0xFFF2F2F7))
+                        scale(if (liquidGlass) 0.86f else 0.7f) {
+                            drawScope()
                         }
                     },
                     onDrawSurface = {
@@ -251,7 +248,7 @@ fun StyledSwitch(
                         val innerShadowOffset = 4f.dp.toPx()
                         val innerShadowBlurRadius = 4f.dp.toPx()
 
-                        innerShadowLayer.alpha = progress
+                        innerShadowLayer.alpha = if (liquidGlass) 0.45f + 0.55f * progress else progress
                         innerShadowLayer.renderEffect =
                             BlurEffect(
                                 innerShadowBlurRadius,
@@ -259,7 +256,7 @@ fun StyledSwitch(
                                 TileMode.Decal
                             )
                         innerShadowLayer.record {
-                            drawOutline(outline, Color.Black.copy(0.2f))
+                            drawOutline(outline, Color.Black.copy(0.22f))
                             translate(0f, innerShadowOffset) {
                                 drawOutline(
                                     outline,
@@ -270,12 +267,31 @@ fun StyledSwitch(
                         }
                         drawLayer(innerShadowLayer)
 
-                        drawRect(Color.White.copy(1f - progress))
+                        if (liquidGlass && !reduced) {
+                            // Crystal-clear refractive droplet even at rest — just like Image 2!
+                            drawRect(Color.White.copy(alpha = 0.08f * (1f - progress)))
+                        } else {
+                            drawRect(Color.White.copy(1f - progress))
+                        }
+                    },
+                    onDrawFront = {
+                        if (liquidGlass && !reduced) {
+                            drawMeeTubeSpecularRim(
+                                shader = rimShader,
+                                shaderBrush = rimBrush,
+                                cornerRadiusPx = size.height * 0.5f,
+                                strokeWidthPx = 1.15.dp.toPx(),
+                                rimColor = Color.White.copy(alpha = 0.72f + 0.25f * progressAnimation.value.fastCoerceIn(0f, 1f)),
+                                falloff = 1.0f,
+                                additive = true
+                            )
+                        }
                     },
                     effects = {
+                        val progress = progressAnimation.value.fastCoerceIn(0f, 1f)
                         lens(
-                            refractionHeight = 6f.dp.toPx(),
-                            refractionAmount = size.height / 2f,
+                            refractionHeight = (if (liquidGlass) (8f + 4f * progress) else 6f).dp.toPx(),
+                            refractionAmount = if (liquidGlass) size.height * 0.78f else size.height / 2f,
                             depthEffect = true,
                             chromaticAberration = true
                         )

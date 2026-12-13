@@ -99,7 +99,10 @@ import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LibrePodsTheme
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
 import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassReduced
+import me.kavishdevar.librepods.presentation.theme.drawMeeTubeSpecularRim
 import me.kavishdevar.librepods.presentation.theme.liquidGlassSurface
+import me.kavishdevar.librepods.presentation.theme.rememberMeeTubeRimShader
 import me.kavishdevar.librepods.utils.inspectDragGestures
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -236,7 +239,10 @@ fun StyledSlider(
     count: Int = 1
 ) {
     val liquidGlass = LocalLiquidGlassEnabled.current
-    when (LocalDesignSystem.current) {
+    val reduced = LocalLiquidGlassReduced.current
+    val (rimShader, rimBrush) = rememberMeeTubeRimShader()
+    val useMaterialFlat = LocalDesignSystem.current == DesignSystem.Material && !liquidGlass
+    when (if (useMaterialFlat) DesignSystem.Material else DesignSystem.Apple) {
         DesignSystem.Material -> {
             val defaultShape = when {
                 count == 1 -> RoundedCornerShape(24.dp)
@@ -693,24 +699,51 @@ fun StyledSlider(
                                             },
                                             onDrawSurface = {
                                                 val progress = momentumAnimation.progress
-                                                drawRect(Color.White.copy(alpha = 1f - progress))
+                                                if (liquidGlass && !reduced) {
+                                                    drawRect(Color.White.copy(alpha = 0.06f * (1f - progress * 0.5f)))
+                                                } else {
+                                                    drawRect(Color.White.copy(alpha = 1f - progress))
+                                                }
+                                            },
+                                            onDrawFront = {
+                                                if (liquidGlass && !reduced) {
+                                                    drawMeeTubeSpecularRim(
+                                                        shader = rimShader,
+                                                        shaderBrush = rimBrush,
+                                                        cornerRadiusPx = size.height * 0.5f,
+                                                        strokeWidthPx = 1.25.dp.toPx(),
+                                                        rimColor = Color.White.copy(alpha = 0.72f + 0.25f * momentumAnimation.progress.fastCoerceIn(0f, 1f)),
+                                                        falloff = 0.95f,
+                                                        additive = true
+                                                    )
+                                                }
                                             },
                                             effects = {
-                                                val progress = momentumAnimation.progress
-                                                blur(8f.dp.toPx() * (1f - progress))
-                                                lens(
-                                                    refractionHeight = 6f.dp.toPx() * progress,
-                                                    refractionAmount = size.height / 2f * progress,
-                                                    depthEffect = true,
-                                                    chromaticAberration = true
-                                                )
+                                                val progress = momentumAnimation.progress.fastCoerceIn(0f, 1f)
+                                                if (liquidGlass && !reduced) {
+                                                    // Crystal-clear refractive droplet bending the blue rail even at rest (Image 2)!
+                                                    lens(
+                                                        refractionHeight = (9f + 4f * progress).dp.toPx(),
+                                                        refractionAmount = size.height * (0.72f + 0.22f * progress),
+                                                        depthEffect = true,
+                                                        chromaticAberration = true
+                                                    )
+                                                } else {
+                                                    blur(8f.dp.toPx() * (1f - progress))
+                                                    lens(
+                                                        refractionHeight = 6f.dp.toPx() * progress,
+                                                        refractionAmount = size.height / 2f * progress,
+                                                        depthEffect = true,
+                                                        chromaticAberration = true
+                                                    )
+                                                }
                                             }
                                         )
                                 } else {
                                     Modifier.background(trackColor, RoundedCornerShape(28.dp))
                                 }
                             )
-                            .size(40f.dp, 24f.dp)
+                            .size(if (liquidGlass) 48f.dp else 40f.dp, if (liquidGlass) 28f.dp else 24f.dp)
                     )
                 }
             }

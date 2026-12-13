@@ -77,4 +77,28 @@ class LiquidGlassMathTest {
             )
         )
     }
+
+    @Test
+    fun clampRefractionDepth_capsAtSixtyPercentOfHalfMinDim() {
+        // 100x60 lens -> half min dim = 30 -> 60% = 18
+        assertEquals(18f, LiquidGlassMath.clampRefractionDepth(40f, 100f, 60f), 0.01f)
+        assertEquals(12f, LiquidGlassMath.clampRefractionDepth(12f, 100f, 60f), 0.01f)
+        assertEquals(0f, LiquidGlassMath.clampRefractionDepth(-5f, 100f, 60f), 0.01f)
+    }
+
+    @Test
+    fun barWobbleAndRubberband_matchMeeTubePhysics() {
+        assertEquals(0f, LiquidGlassMath.barWobble(0f), 0.0001f)
+        assertEquals(0f, LiquidGlassMath.barWobble(1f), 0.0001f)
+        assertTrue(LiquidGlassMath.barWobble(0.11f) > 0.4f)
+
+        // Inside [0, 1] is identity
+        assertEquals(0.5f, LiquidGlassMath.rubberband(0.5f), 0.0001f)
+        // Overshoot past 1.0 stays bounded below 1.35
+        val over = LiquidGlassMath.rubberband(3.0f)
+        assertTrue("Expected rubberband(3.0) in (1.0, 1.35), got $over", over > 1.0f && over < 1.35f)
+        // Undershoot below 0.0 stays bounded above -0.35
+        val under = LiquidGlassMath.rubberband(-3.0f)
+        assertTrue("Expected rubberband(-3.0) in (-0.35, 0.0), got $under", under < 0.0f && under > -0.35f)
+    }
 }

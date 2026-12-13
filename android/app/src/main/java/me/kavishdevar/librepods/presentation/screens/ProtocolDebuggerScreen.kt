@@ -584,7 +584,7 @@ fun ProtocolDebuggerScreen() {
         containerColor = if (liquidGlass) Color.Transparent else MaterialTheme.colorScheme.surface
     )
     val topPadding = if (m3eEnabled) 16.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 84.dp
-    val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
+    val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + if (liquidGlass) 104.dp else 24.dp
     val timeFormatter = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }
 
     Column(

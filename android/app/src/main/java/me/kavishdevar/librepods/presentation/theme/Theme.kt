@@ -75,10 +75,21 @@ fun LibrePodsTheme(
     }
 
     val colorScheme = if (liquidGlassEnabled) {
-        baseColorScheme.copy(
-            surfaceContainer = Color.Transparent,
-            background = Color.Transparent
-        )
+        if (darkTheme) {
+            baseColorScheme.copy(
+                surfaceContainer = Color(0xFF000000),
+                background = Color(0xFF000000),
+                surface = Color(0xFF141416),
+                primary = Color(0xFF0A84FF)
+            )
+        } else {
+            baseColorScheme.copy(
+                surfaceContainer = Color(0xFFF2F2F7),
+                background = Color(0xFFF2F2F7),
+                surface = Color(0xFFFFFFFF),
+                primary = Color(0xFF007AFF)
+            )
+        }
     } else {
         baseColorScheme
     }

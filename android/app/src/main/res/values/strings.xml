@@ -317,5 +317,9 @@
     <string name="audiofx_ready_status">Android System AudioFX ready — adjust sliders below</string>
     <string name="listening_mode_software_hint">Non-Root mode: sends hardware command if supported; Transparency can use Mic Live Listen.</string>
     <string name="liquid_glass">Liquid Glass</string>
-    <string name="liquid_glass_description">Real GPU backdrop blur, vibrancy, AGSL lens refraction &amp; specular glass edges</string>
+    <string name="liquid_glass_description">MeeTube &amp; iOS 26 crystal refraction lenses, chromatic dispersion &amp; 45° specular glass</string>
+    <string name="nav_tab_earbuds">Earbuds</string>
+    <string name="nav_tab_audio">Audio</string>
+    <string name="nav_tab_debugger">Debugger</string>
+    <string name="nav_tab_settings">Settings</string>
 </resources>

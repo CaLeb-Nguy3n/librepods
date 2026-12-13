@@ -228,12 +228,20 @@ private fun StyledToggleContent(
                 ),
                 onClick = { onCheckedChange(!currentChecked) },
                 trailingContent = {
-                    Switch(
-                        checked = currentChecked,
-                        onCheckedChange = onCheckedChange,
-                        modifier = Modifier.padding(end = if (header) 8.dp else 0.dp),
-                        enabled = enabled
-                    )
+                    if (liquidGlass) {
+                        StyledSwitch(
+                            checked = currentChecked,
+                            enabled = enabled,
+                            onCheckedChange = onCheckedChange
+                        )
+                    } else {
+                        Switch(
+                            checked = currentChecked,
+                            onCheckedChange = onCheckedChange,
+                            modifier = Modifier.padding(end = if (header) 8.dp else 0.dp),
+                            enabled = enabled
+                        )
+                    }
                 },
                 supportingContent = description?.let {
                     {

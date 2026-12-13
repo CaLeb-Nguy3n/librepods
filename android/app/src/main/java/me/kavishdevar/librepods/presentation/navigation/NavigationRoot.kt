@@ -22,6 +22,8 @@ import androidx.compose.ui.res.stringResource
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.presentation.MaterialIcons
+import me.kavishdevar.librepods.presentation.components.DefaultLiquidNavTabs
+import me.kavishdevar.librepods.presentation.components.MeeTubeLiquidGlassNavBar
 import me.kavishdevar.librepods.presentation.components.StyledIconButton
 import me.kavishdevar.librepods.presentation.components.StyledScaffold
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
@@ -151,12 +153,46 @@ fun NavigationRoot(
         else -> listOf()
     }
 
+    val topLevelTabIndex = when (currentScreen) {
+        Screen.AirPodsSettings -> 0
+        Screen.Equalizer -> 1
+        Screen.ProtocolDebugger -> 2
+        Screen.AppSettings -> 3
+        else -> -1
+    }
+    val showLiquidBottomBar = liquidGlass && topLevelTabIndex >= 0
+
     StyledScaffold(
         visible = currentScreen.showTopBar,
         title = title,
-        showBackButton = backStack.size > 1,
+        showBackButton = backStack.size > 1 && !showLiquidBottomBar,
         onNavigateBack = { backStack.removeAt(backStack.lastIndex) },
-        actionButtons = actionButtons
+        actionButtons = actionButtons,
+        bottomBar = if (showLiquidBottomBar) {
+            { pageBackdrop ->
+                MeeTubeLiquidGlassNavBar(
+                    tabs = DefaultLiquidNavTabs,
+                    selectedIndex = topLevelTabIndex,
+                    onSelectTab = { index ->
+                        val target = when (index) {
+                            0 -> Screen.AirPodsSettings
+                            1 -> Screen.Equalizer
+                            2 -> Screen.ProtocolDebugger
+                            3 -> Screen.AppSettings
+                            else -> Screen.AirPodsSettings
+                        }
+                        if (currentScreen != target) {
+                            backStack.clear()
+                            backStack.add(Screen.AirPodsSettings)
+                            if (target != Screen.AirPodsSettings) {
+                                backStack.add(target)
+                            }
+                        }
+                    },
+                    pageBackdrop = pageBackdrop
+                )
+            }
+        } else null
     ) {
         AppNavGraph(
             showReleaseNotes = showReleaseNotes,
