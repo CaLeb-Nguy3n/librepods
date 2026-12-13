@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import me.kavishdevar.librepods.protocol.ProtocolDebugBus
-import me.kavishdevar.librepods.protocol.ProtocolLogLevel
 import me.kavishdevar.librepods.utils.MediaController
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -100,9 +99,9 @@ class SoftwareMicAudioEngine(
                 )
             }
             ProtocolDebugBus.log(
+                "WARN",
                 "MicAudio",
-                "Cannot enable Software Conversation Awareness: RECORD_AUDIO not granted",
-                ProtocolLogLevel.WARN
+                "Cannot enable Software Conversation Awareness: RECORD_AUDIO not granted"
             )
             return false
         }
@@ -137,9 +136,9 @@ class SoftwareMicAudioEngine(
                 )
             }
             ProtocolDebugBus.log(
+                "WARN",
                 "MicAudio",
-                "Cannot enable Live Listen: RECORD_AUDIO not granted",
-                ProtocolLogLevel.WARN
+                "Cannot enable Live Listen: RECORD_AUDIO not granted"
             )
             return false
         }
@@ -276,6 +275,7 @@ class SoftwareMicAudioEngine(
                 vadTracker.reset()
                 _state.update { it.copy(micLoopRunning = true, lastError = null) }
                 ProtocolDebugBus.log(
+                    "INFO",
                     "MicAudio",
                     "Mic engine started (conv=${conversationFlag.get()}, liveListen=${liveListenFlag.get()})"
                 )
@@ -296,6 +296,7 @@ class SoftwareMicAudioEngine(
                         when (vadTracker.processFrame(rmsDb, zcr, nowMs)) {
                             VoiceEvent.SPEAKING_STARTED -> {
                                 ProtocolDebugBus.log(
+                                    "INFO",
                                     "MicAudio",
                                     "Voice detected (${rmsDb.toInt()} dB) -> ducking/pausing media"
                                 )
@@ -303,7 +304,7 @@ class SoftwareMicAudioEngine(
                                 runCatching { MediaController.startSpeaking() }
                             }
                             VoiceEvent.SPEAKING_STOPPED -> {
-                                ProtocolDebugBus.log("MicAudio", "Voice stopped -> restoring media")
+                                ProtocolDebugBus.log("INFO", "MicAudio", "Voice stopped -> restoring media")
                                 _state.update { it.copy(isSpeakingDetected = false) }
                                 runCatching { MediaController.stopSpeaking() }
                             }
@@ -345,7 +346,7 @@ class SoftwareMicAudioEngine(
             } catch (t: Throwable) {
                 val msg = t.message ?: t.javaClass.simpleName
                 Log.w(TAG, "Mic audio engine error: $msg", t)
-                ProtocolDebugBus.log("MicAudio", "Mic engine error: $msg", ProtocolLogLevel.ERROR)
+                ProtocolDebugBus.log("ERR", "MicAudio", "Mic engine error: $msg")
                 conversationFlag.set(false)
                 liveListenFlag.set(false)
                 _state.update {
@@ -374,7 +375,7 @@ class SoftwareMicAudioEngine(
                         liveMicDb = -96f
                     )
                 }
-                ProtocolDebugBus.log("MicAudio", "Mic engine stopped")
+                ProtocolDebugBus.log("INFO", "MicAudio", "Mic engine stopped")
             }
         }
     }

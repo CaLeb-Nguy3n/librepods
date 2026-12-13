@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import me.kavishdevar.librepods.protocol.ProtocolDebugBus
-import me.kavishdevar.librepods.protocol.ProtocolLogLevel
 
 enum class EqPreset(
     val id: String,
@@ -201,6 +200,7 @@ class SystemAudioEffectsManager(context: Context) {
                 }
                 equalizer = eq
                 ProtocolDebugBus.log(
+                    "INFO",
                     "AudioFX",
                     "Attached system Equalizer ($numBands bands, ${minLevelMb}..${maxLevelMb} mB)"
                 )
@@ -231,7 +231,7 @@ class SystemAudioEffectsManager(context: Context) {
         try {
             if (bassBoost == null && s.bassBoostPercent > 0) {
                 bassBoost = BassBoost(0, 0)
-                ProtocolDebugBus.log("AudioFX", "Attached system BassBoost")
+                ProtocolDebugBus.log("INFO", "AudioFX", "Attached system BassBoost")
             }
             bassBoost?.let { bb ->
                 val enable = s.bassBoostPercent > 0
@@ -251,7 +251,7 @@ class SystemAudioEffectsManager(context: Context) {
         try {
             if (loudnessEnhancer == null && s.loudnessPercent > 0) {
                 loudnessEnhancer = LoudnessEnhancer(0)
-                ProtocolDebugBus.log("AudioFX", "Attached system LoudnessEnhancer")
+                ProtocolDebugBus.log("INFO", "AudioFX", "Attached system LoudnessEnhancer")
             }
             loudnessEnhancer?.let { le ->
                 val enable = s.loudnessPercent > 0
@@ -269,7 +269,7 @@ class SystemAudioEffectsManager(context: Context) {
         }
 
         if (lastErr != null) {
-            ProtocolDebugBus.log("AudioFX", lastErr, ProtocolLogLevel.WARN)
+            ProtocolDebugBus.log("WARN", "AudioFX", lastErr)
         }
 
         _state.update {
