@@ -28,7 +28,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
 import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
@@ -50,6 +53,7 @@ import me.kavishdevar.librepods.data.AirPodsNotifications
 import me.kavishdevar.librepods.data.Battery
 import me.kavishdevar.librepods.data.BatteryComponent
 import me.kavishdevar.librepods.data.BatteryStatus
+import me.kavishdevar.librepods.presentation.theme.isBatterySaverActive
 
 @SuppressLint("InflateParams", "ClickableViewAccessibility")
 class PopupWindow(
@@ -75,12 +79,21 @@ class PopupWindow(
         type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         format = PixelFormat.TRANSLUCENT
         gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        dimAmount = 0.3f
+        dimAmount = 0.25f
+        val blurEnabled = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            !context.isBatterySaverActive() &&
+            runCatching {
+                (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.isCrossWindowBlurEnabled == true
+            }.getOrDefault(false)
         flags = WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_FULLSCREEN or
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_DIM_BEHIND or
-            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+            (if (blurEnabled) WindowManager.LayoutParams.FLAG_BLUR_BEHIND else 0)
+        if (blurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            blurBehindRadius = (28 * displayMetrics.density).toInt()
+        }
     }
 
     private val mWindowManager: WindowManager
@@ -100,6 +113,7 @@ class PopupWindow(
         }
 
         val ll = mView.findViewById<LinearLayout>(R.id.linear_layout)
+        applyLiquidGlassPopupBackground(ll)
         ll.setOnClickListener {
             close()
         }
@@ -127,6 +141,37 @@ class PopupWindow(
             }
         }
         mWindowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    }
+
+    private fun applyLiquidGlassPopupBackground(container: LinearLayout) {
+        val density = context.resources.displayMetrics.density
+        val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val reduced = context.isBatterySaverActive()
+        val fillColor = when {
+            isDark && reduced -> AndroidColor.argb(0xEB, 0x16, 0x1B, 0x26)
+            isDark -> AndroidColor.argb(0xCC, 0x12, 0x16, 0x22)
+            reduced -> AndroidColor.argb(0xEB, 0xF4, 0xF7, 0xFC)
+            else -> AndroidColor.argb(0xD8, 0xF5, 0xF8, 0xFD)
+        }
+        val strokeColor = if (isDark) {
+            AndroidColor.argb(0x52, 0xFF, 0xFF, 0xFF)
+        } else {
+            AndroidColor.argb(0xA6, 0xFF, 0xFF, 0xFF)
+        }
+        val glassDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 48f * density
+            setColor(fillColor)
+            setStroke((1.25f * density).toInt().coerceAtLeast(1), strokeColor)
+        }
+        container.background = glassDrawable
+        container.setPadding(
+            container.paddingLeft,
+            (16 * density).toInt(),
+            container.paddingRight,
+            (48 * density).toInt()
+        )
     }
 
     @SuppressLint("InlinedApi", "SetTextI18s")

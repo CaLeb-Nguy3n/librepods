@@ -236,4 +236,6 @@
     <string name="audiofx_active_status">Android AudioFX đang hoạt động (%1$d dải tần)</string>
     <string name="audiofx_ready_status">Android AudioFX sẵn sàng — kéo thanh chỉnh bên dưới</string>
     <string name="listening_mode_software_hint">Chế độ Non-Root: tự gửi lệnh phần cứng nếu chip hỗ trợ; Xuyên âm dùng Live Listen qua Mic.</string>
+    <string name="liquid_glass">Kính lỏng (Liquid Glass)</string>
+    <string name="liquid_glass_description">Hiệu ứng kính mờ GPU thật, khúc xạ viền AGSL và phản chiếu ánh sáng 45°</string>
 </resources>

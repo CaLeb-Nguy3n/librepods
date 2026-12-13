@@ -189,13 +189,20 @@ fun AppSettingsScreen(
             }
         }
 
-        StyledToggle(
-            title = stringResource(R.string.appearance),
-            label = stringResource(R.string.use_material3e),
-            checked = state.m3eEnabled,
-            onCheckedChange = viewModel::setm3eEnabled,
-            enabled = state.isPremium
-        )
+        StyledList(title = stringResource(R.string.appearance)) {
+            StyledToggle(
+                label = stringResource(R.string.liquid_glass),
+                description = stringResource(R.string.liquid_glass_description),
+                checked = state.liquidGlassEnabled,
+                onCheckedChange = viewModel::setLiquidGlassEnabled
+            )
+            StyledToggle(
+                label = stringResource(R.string.use_material3e),
+                checked = state.m3eEnabled,
+                onCheckedChange = viewModel::setm3eEnabled,
+                enabled = state.isPremium
+            )
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
 

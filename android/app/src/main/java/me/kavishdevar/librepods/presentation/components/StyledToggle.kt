@@ -65,6 +65,8 @@ import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LibrePodsTheme
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.liquidGlassSurface
 import me.kavishdevar.librepods.presentation.theme.sectionHeader
 import kotlin.io.encoding.ExperimentalEncodingApi
 
@@ -79,13 +81,15 @@ fun StyledToggle(
     header: Boolean = false
 ) {
     val m3eEnabled = LocalDesignSystem.current == DesignSystem.Material
-    Column(modifier = Modifier.padding(vertical = 12.dp)) {
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val cardRadius = if (m3eEnabled) (if (header) 32.dp else 24.dp) else 28.dp
+    Column(modifier = Modifier.padding(vertical = 8.dp)) {
         title?.let {
             Box(
                 modifier = Modifier
-                    .background(if (m3eEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
+                    .background(if (m3eEnabled || liquidGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
                     .padding(horizontal = 16.dp)
-                    .padding(top = 4.dp, bottom = if (m3eEnabled) 12.dp else 4.dp)
+                    .padding(top = 4.dp, bottom = if (m3eEnabled) 10.dp else 6.dp)
             ) {
                 Text(
                     text = it,
@@ -97,11 +101,23 @@ fun StyledToggle(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    if (m3eEnabled) if (header) MaterialTheme.colorScheme.primaryContainer else Color.Transparent else MaterialTheme.colorScheme.surface,
-                    RoundedCornerShape(if (m3eEnabled) (if (header) 64.dp else 16.dp) else 28.dp)
+                .then(
+                    if (liquidGlass) {
+                        Modifier.liquidGlassSurface(
+                            cornerRadius = cardRadius,
+                            blurRadius = 24.dp,
+                            enableLens = header,
+                            tintColor = if (header) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else null
+                        )
+                    } else {
+                        Modifier
+                            .background(
+                                if (m3eEnabled) if (header) MaterialTheme.colorScheme.primaryContainer else Color.Transparent else MaterialTheme.colorScheme.surface,
+                                RoundedCornerShape(if (m3eEnabled) (if (header) 64.dp else 16.dp) else 28.dp)
+                            )
+                            .clip(RoundedCornerShape(if (m3eEnabled) (if (header) 64.dp else 16.dp) else 28.dp))
+                    }
                 )
-                .clip(RoundedCornerShape(if (m3eEnabled) (if (header) 64.dp else 16.dp) else 28.dp))
         ) {
             if (m3eEnabled) {
                 StyledToggleContent(
@@ -180,6 +196,7 @@ private fun StyledToggleContent(
     val scope = rememberCoroutineScope()
 
     val m3eEnabled = LocalDesignSystem.current == DesignSystem.Material
+    val liquidGlass = LocalLiquidGlassEnabled.current
 
     if (m3eEnabled) {
         val defaultShape = when {
@@ -246,10 +263,25 @@ private fun StyledToggleContent(
                 enabled = enabled,
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.heightIn(min = 64.dp),
-                colors = if (header) ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else ListItemDefaults.segmentedColors()
+                colors = when {
+                    liquidGlass -> ListItemDefaults.segmentedColors(
+                        containerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent
+                    )
+                    header -> ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    else -> ListItemDefaults.segmentedColors()
+                }
             )
             if (index+1 != count) {
-                Spacer(modifier = Modifier.height(2.dp))
+                if (liquidGlass) {
+                    HorizontalDivider(
+                        thickness = 0.75.dp,
+                        color = if (isDarkTheme) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f),
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(2.dp))
+                }
             }
         }
     } else {
@@ -260,7 +292,11 @@ private fun StyledToggleContent(
                     .fillMaxWidth()
                     .background(
                         shape = RoundedCornerShape(28.dp),
-                        color = if (isPressed.value) Color(0xFFE0E0E0) else Color.Transparent
+                        color = if (isPressed.value) {
+                            if (liquidGlass) {
+                                if (isDarkTheme) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
+                            } else Color(0xFFE0E0E0)
+                        } else Color.Transparent
                     )
                     .padding(16.dp)
                     .pointerInput(Unit) {
@@ -316,8 +352,8 @@ private fun StyledToggleContent(
             }
             if (index+1 != count) {
                 HorizontalDivider(
-                    thickness = 1.dp,
-                    color = Color(0x40888888),
+                    thickness = 0.75.dp,
+                    color = if (isDarkTheme) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f),
                     modifier = Modifier
                         .padding(start = 12.dp,end = 12.dp)
                 )

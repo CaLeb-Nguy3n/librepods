@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LibrePodsTheme
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.liquidGlassSurface
 import me.kavishdevar.librepods.presentation.theme.sectionHeader
 
 @Composable
@@ -36,14 +38,16 @@ fun StyledList(
     scope.content()
 
     val m3eEnabled = LocalDesignSystem.current == DesignSystem.Material
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val cardRadius = if (m3eEnabled) 24.dp else 28.dp
 
     Column (modifier = modifier) {
         title?.let {
             Box(
                 modifier = Modifier
-                    .background(if (m3eEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
+                    .background(if (m3eEnabled || liquidGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
                     .padding(horizontal = 16.dp)
-                    .padding(top = 4.dp, bottom = if (m3eEnabled) 12.dp else 4.dp)
+                    .padding(top = 4.dp, bottom = if (m3eEnabled) 10.dp else 6.dp)
             ) {
                 Text(
                     text = it,
@@ -55,8 +59,22 @@ fun StyledList(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(if (m3eEnabled) Color.Transparent else MaterialTheme.colorScheme.surface, RoundedCornerShape(if (m3eEnabled) 24.dp else 28.dp))
-                .clip(RoundedCornerShape(if (m3eEnabled) 24.dp else 28.dp))
+                .then(
+                    if (liquidGlass) {
+                        Modifier.liquidGlassSurface(
+                            cornerRadius = cardRadius,
+                            blurRadius = 24.dp,
+                            enableLens = false
+                        )
+                    } else {
+                        Modifier
+                            .background(
+                                if (m3eEnabled) Color.Transparent else MaterialTheme.colorScheme.surface,
+                                RoundedCornerShape(cardRadius)
+                            )
+                            .clip(RoundedCornerShape(cardRadius))
+                    }
+                )
         ) {
             if (m3eEnabled && description != null) {
                 Text(

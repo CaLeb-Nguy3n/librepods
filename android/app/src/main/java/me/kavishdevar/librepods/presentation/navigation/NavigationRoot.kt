@@ -1,7 +1,9 @@
 package me.kavishdevar.librepods.presentation.navigation
 
 import android.util.Log
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
@@ -24,6 +26,7 @@ import me.kavishdevar.librepods.presentation.components.StyledIconButton
 import me.kavishdevar.librepods.presentation.components.StyledScaffold
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
 import me.kavishdevar.librepods.presentation.viewmodel.AirPodsViewModel
 
 @Composable
@@ -49,6 +52,8 @@ fun NavigationRoot(
     val state by airPodsViewModel.uiState.collectAsState()
 
     val m3eEnabled = LocalDesignSystem.current == DesignSystem.Material
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val isDark = isSystemInDarkTheme()
 
     val title = when (currentScreen) {
         Screen.Onboarding -> ""
@@ -86,7 +91,13 @@ fun NavigationRoot(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
                                 .size(IconButtonDefaults.mediumContainerSize(IconButtonDefaults.IconButtonWidthOption.Uniform)),
-
+                            colors = if (liquidGlass) {
+                                IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f)
+                                )
+                            } else {
+                                IconButtonDefaults.filledTonalIconButtonColors()
+                            }
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Settings,

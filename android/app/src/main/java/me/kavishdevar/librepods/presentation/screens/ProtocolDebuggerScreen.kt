@@ -79,6 +79,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -95,6 +96,8 @@ import me.kavishdevar.librepods.BuildConfig
 import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.liquidGlassSurface
 import me.kavishdevar.librepods.protocol.BluetoothPermissionHelper
 import me.kavishdevar.librepods.protocol.EarbudState
 import me.kavishdevar.librepods.protocol.GattCharacteristicInfo
@@ -569,6 +572,17 @@ fun ProtocolDebuggerScreen() {
     }
 
     val m3eEnabled = LocalDesignSystem.current == DesignSystem.Material
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val cardModifier = if (liquidGlass) {
+        Modifier
+            .fillMaxWidth()
+            .liquidGlassSurface(cornerRadius = 22.dp, blurRadius = 22.dp)
+    } else {
+        Modifier.fillMaxWidth()
+    }
+    val cardColors = CardDefaults.cardColors(
+        containerColor = if (liquidGlass) Color.Transparent else MaterialTheme.colorScheme.surface
+    )
     val topPadding = if (m3eEnabled) 16.dp else WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 84.dp
     val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 24.dp
     val timeFormatter = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }
@@ -603,8 +617,8 @@ fun ProtocolDebuggerScreen() {
 
         // Active Protocol Summary Card
         Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            modifier = cardModifier,
+            colors = cardColors
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -630,8 +644,8 @@ fun ProtocolDebuggerScreen() {
 
         // Section 1: Live BLE 0x004C Monitor
         Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            modifier = cardModifier,
+            colors = cardColors
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -692,8 +706,8 @@ fun ProtocolDebuggerScreen() {
 
         // Section 2: Device Inspector (Classic SDP + BLE GATT)
         Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            modifier = cardModifier,
+            colors = cardColors
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -907,8 +921,8 @@ fun ProtocolDebuggerScreen() {
 
         // Section 3: Hex Command Tester & TX/RX Log
         Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            modifier = cardModifier,
+            colors = cardColors
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(

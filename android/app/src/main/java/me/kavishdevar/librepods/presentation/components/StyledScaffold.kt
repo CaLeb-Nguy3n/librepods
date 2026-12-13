@@ -27,6 +27,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,11 +55,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
@@ -79,7 +82,11 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
+import me.kavishdevar.librepods.presentation.theme.LiquidGlassAmbientCanvas
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassBackdrop
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassReduced
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -94,75 +101,143 @@ fun StyledScaffold(
     content: @Composable () -> Unit
 ) {
     val isDarkTheme = isSystemInDarkTheme()
-    val hazeState = rememberHazeState(blurEnabled = true)
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val reducedEffects = LocalLiquidGlassReduced.current
+    val hazeState = rememberHazeState(blurEnabled = !reducedEffects)
+    val ambientBackdrop = rememberLayerBackdrop()
+    val scrollBackdrop = rememberLayerBackdrop()
+
+    val ambientBaseColor = if (isDarkTheme) Color(0xFF050812) else Color(0xFFEDF2FA)
+    val topBarGlassTint = if (isDarkTheme) Color(0xB3090E1B) else Color(0xC0F3F6FC)
+    val topBarHairline = Brush.horizontalGradient(
+        colors = if (isDarkTheme) {
+            listOf(
+                Color.White.copy(alpha = 0.06f),
+                Color.White.copy(alpha = 0.24f),
+                Color(0xFF64B5F6).copy(alpha = 0.16f),
+                Color.White.copy(alpha = 0.06f)
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.2f),
+                Color.White.copy(alpha = 0.85f),
+                Color(0xFF0A84FF).copy(alpha = 0.22f),
+                Color.White.copy(alpha = 0.2f)
+            )
+        }
+    )
 
     when (LocalDesignSystem.current) {
         DesignSystem.Material -> {
-            Scaffold(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
-                topBar = {
-                    AnimatedVisibility(
-                        visible = visible,
-                        enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
-                        exit = fadeOut() + slideOutVertically(targetOffsetY = { -it })
-                    ) {
-                        TopAppBar(
-                            navigationIcon = {
-                                if (showBackButton) {
-                                    Row {
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        FilledTonalIconButton(
-                                            onClick = onNavigateBack,
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Source Layer A: Living ambient backdrop mesh (sibling behind Scaffold — zero recursion)
+                if (liquidGlass) {
+                    LiquidGlassAmbientCanvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .hazeSource(hazeState)
+                            .layerBackdrop(ambientBackdrop)
+                    )
+                }
+
+                CompositionLocalProvider(
+                    LocalLiquidGlassBackdrop provides if (liquidGlass) ambientBackdrop else null
+                ) {
+                    Scaffold(
+                        containerColor = if (liquidGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        topBar = {
+                            AnimatedVisibility(
+                                visible = visible,
+                                enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
+                                exit = fadeOut() + slideOutVertically(targetOffsetY = { -it })
+                            ) {
+                                Column {
+                                    TopAppBar(
+                                        modifier = if (liquidGlass) {
+                                            Modifier.hazeEffect(state = hazeState) {
+                                                backgroundColor = ambientBaseColor
+                                                tints = listOf(HazeTint(topBarGlassTint))
+                                                blurRadius = 26.dp
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                        navigationIcon = {
+                                            if (showBackButton) {
+                                                Row {
+                                                    Spacer(modifier = Modifier.width(12.dp))
+                                                    FilledTonalIconButton(
+                                                        onClick = onNavigateBack,
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .size(IconButtonDefaults.mediumContainerSize(IconButtonDefaults.IconButtonWidthOption.Narrow)),
+                                                        shape = IconButtonDefaults.mediumRoundShape,
+                                                        colors = if (liquidGlass) {
+                                                            IconButtonDefaults.filledTonalIconButtonColors(
+                                                                containerColor = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.72f)
+                                                            )
+                                                        } else {
+                                                            IconButtonDefaults.filledTonalIconButtonColors()
+                                                        }
+                                                    ) {
+                                                        Icon(
+                                                            Icons.AutoMirrored.Default.ArrowBack,
+                                                            contentDescription = "",
+                                                            modifier = Modifier.size(IconButtonDefaults.mediumIconSize),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        title = {
+                                            Crossfade(targetState = title, label = "title_m3") {
+                                                Text(
+                                                    text = it,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.padding(start = if (showBackButton) 8.dp else 12.dp, end = 12.dp),
+                                                    style = MaterialTheme.typography.titleSmall
+                                                )
+                                            }
+                                        },
+                                        actions = {
+                                            actionButtons.forEach { actionButton ->
+                                                actionButton(ambientBackdrop)
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                        },
+                                        colors = TopAppBarDefaults.topAppBarColors(
+                                            containerColor = if (liquidGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer
+                                        )
+                                    )
+                                    if (liquidGlass) {
+                                        Box(
                                             modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .size(IconButtonDefaults.mediumContainerSize(IconButtonDefaults.IconButtonWidthOption.Narrow)),
-                                            shape = IconButtonDefaults.mediumRoundShape
-                                        ) {
-                                            Icon(
-                                                Icons.AutoMirrored.Default.ArrowBack,
-                                                contentDescription = "",
-                                                modifier = Modifier.size(IconButtonDefaults.mediumIconSize),
-                                            )
-                                        }
+                                                .fillMaxWidth()
+                                                .height(1.dp)
+                                                .background(topBarHairline)
+                                        )
                                     }
                                 }
-                            },
-                            title = {
-                                Crossfade(targetState = title) {
-                                    Text(
-                                        text = it,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(start = if (showBackButton) 8.dp else 12.dp, end = 12.dp),
-                                        style = MaterialTheme.typography.titleSmall
-                                    )
-                                }
-                            },
-                            actions = {
-                                actionButtons.forEach { actionButton ->
-                                    actionButton(rememberLayerBackdrop())
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-                        )
+                            }
+                        },
+                    ) { paddingValues ->
+                        Box(
+                            modifier = modifier
+                                .then(if (visible) Modifier.padding(paddingValues) else Modifier)
+                                .fillMaxSize()
+                        ) {
+                            content()
+                        }
                     }
-                },
-            ) { paddingValues ->
-                Box(
-                    modifier = modifier
-                        .then(if (visible) Modifier.padding(paddingValues) else Modifier)
-                        .fillMaxSize()
-                        .hazeSource(hazeState)
-                ) {
-                    content()
                 }
             }
         }
+
         DesignSystem.Apple -> {
             Scaffold(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                containerColor = if (liquidGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 modifier = Modifier
                     .then(
@@ -184,8 +259,97 @@ fun StyledScaffold(
                         .fillMaxSize()
                         .padding(start = startPadding, end = endPadding)
                 ) {
-                    val backdrop = rememberLayerBackdrop()
-                    val bgColor = MaterialTheme.colorScheme.surfaceContainer
+                    val bgColor = if (liquidGlass) ambientBaseColor else MaterialTheme.colorScheme.surfaceContainer
+
+                    // SOURCE LAYER: Captures BOTH ambient mesh AND scrolling page content for the floating Top Bar & Pills
+                    Box(
+                        modifier = modifier
+                            .fillMaxSize()
+                            .hazeSource(hazeState)
+                            .layerBackdrop(scrollBackdrop)
+                    ) {
+                        // Sibling A: Ambient Mesh Canvas (captured ONLY by ambientBackdrop for cards inside content)
+                        if (liquidGlass) {
+                            LiquidGlassAmbientCanvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .layerBackdrop(ambientBackdrop)
+                            )
+                        }
+
+                        // Sibling B: Scrolling Page Content (cards sample ONLY ambientBackdrop — zero recursion)
+                        CompositionLocalProvider(
+                            LocalLiquidGlassBackdrop provides if (liquidGlass) ambientBackdrop else null
+                        ) {
+                            content()
+                        }
+                    }
+
+                    // CONSUMER LAYER 1 (Sibling OUTSIDE source): 26dp Frosted Glass Floating Top Bar
+                    AnimatedVisibility(
+                        visible = visible,
+                        enter = fadeIn() + scaleIn(
+                            initialScale = 0f,
+                            animationSpec = tween()
+                        ),
+                        exit = fadeOut() + scaleOut(
+                            targetScale = 0.5f,
+                            animationSpec = tween(100)
+                        ),
+                        modifier = Modifier
+                            .zIndex(2f)
+                            .height(64.dp + topPadding)
+                            .fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .hazeEffect(state = hazeState) {
+                                    backgroundColor = bgColor
+                                    tints = listOf(
+                                        HazeTint(
+                                            if (liquidGlass) {
+                                                topBarGlassTint
+                                            } else if (isDarkTheme) {
+                                                Color.Black.copy(0.55f)
+                                            } else {
+                                                Color(0xFFF2F2F7).copy(alpha = 0.85f)
+                                            }
+                                        )
+                                    )
+                                    blurRadius = if (liquidGlass) 26.dp else 12.dp
+                                }
+                        ) {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Spacer(modifier = Modifier.height(topPadding + 12.dp))
+                                Crossfade(targetState = title, label = "title_apple") {
+                                    Text(
+                                        text = it,
+                                        style = TextStyle(
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isDarkTheme) Color.White else Color.Black,
+                                            fontFamily = FontFamily(Font(R.font.sf_pro))
+                                        ),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                            if (liquidGlass) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .fillMaxWidth()
+                                        .height(1.dp)
+                                        .background(topBarHairline)
+                                )
+                            }
+                        }
+                    }
+
+                    // CONSUMER LAYER 2 (Sibling OUTSIDE source): Floating Liquid Glass Back & Action Pills
+                    // Samples live `scrollBackdrop` so scrolling cards visibly refract inside the floating glass buttons!
                     AnimatedVisibility(
                         visible = showBackButton,
                         enter = fadeIn() + scaleIn(
@@ -204,59 +368,8 @@ fun StyledScaffold(
                         StyledIconButton(
                             onClick = onNavigateBack,
                             icon = "􀯶",
-                            backdrop = backdrop
+                            backdrop = scrollBackdrop
                         )
-                    }
-
-                    AnimatedVisibility(
-                        visible = visible,
-                        enter = fadeIn() + scaleIn(
-                            initialScale = 0f,
-                            animationSpec = tween()
-                        ),
-                        exit = fadeOut() + scaleOut(
-                            targetScale = 0.5f,
-                            animationSpec = tween(100)
-                        ),
-                        modifier = Modifier
-                            .zIndex(2f)
-                            .height(64.dp + topPadding)
-                            .fillMaxWidth()
-                            .layerBackdrop(backdrop)
-                    ){
-                        Box(
-                            modifier = Modifier.hazeEffect(
-                                state = hazeState,
-                            ) {
-                                backgroundColor = bgColor
-                                tints = listOf(
-                                    HazeTint(
-                                        if (isDarkTheme) Color.Black.copy(0.55f) else Color(
-                                            0xFFF2F2F7
-                                        ).copy(alpha = 0.85f)
-                                    )
-                                )
-                                blurRadius = 6.dp
-                            }
-                        ) {
-
-                            Column(modifier = Modifier.fillMaxSize()) {
-                                Spacer(modifier = Modifier.height(topPadding + 12.dp))
-                                Crossfade(targetState = title) {
-                                    Text(
-                                        text = it,
-                                        style = TextStyle(
-                                            fontSize = 20.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (isDarkTheme) Color.White else Color.Black,
-                                            fontFamily = FontFamily(Font(R.font.sf_pro))
-                                        ),
-                                        modifier = Modifier.fillMaxWidth(),
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                        }
                     }
 
                     AnimatedVisibility(
@@ -274,19 +387,11 @@ fun StyledScaffold(
                             .padding(top = topPadding, end = 8.dp)
                             .align(Alignment.TopEnd)
                     ) {
-                        Row{
+                        Row {
                             actionButtons.forEach { actionButton ->
-                                actionButton(backdrop)
+                                actionButton(scrollBackdrop)
                             }
                         }
-                    }
-
-                    Box(
-                        modifier = modifier
-                            .hazeSource(hazeState)
-                            .fillMaxSize()
-                    ) {
-                        content()
                     }
                 }
             }

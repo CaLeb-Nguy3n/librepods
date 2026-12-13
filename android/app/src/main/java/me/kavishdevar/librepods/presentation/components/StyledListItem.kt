@@ -69,6 +69,8 @@ import kotlinx.coroutines.launch
 import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.liquidGlassSurface
 import me.kavishdevar.librepods.presentation.theme.sectionHeader
 
 @Composable
@@ -85,11 +87,13 @@ fun StyledListItem(
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     val m3eEnabled = LocalDesignSystem.current == DesignSystem.Material
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val cardRadius = if (m3eEnabled) 24.dp else 28.dp
     Column {
         title?.let {
             Box(
                 modifier = Modifier
-                    .background(if (m3eEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
+                    .background(if (m3eEnabled || liquidGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
                     .padding(horizontal = 16.dp)
                     .padding(top = 4.dp, bottom = if (m3eEnabled) 8.dp else 4.dp)
             ) {
@@ -104,11 +108,22 @@ fun StyledListItem(
             modifier = modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .background(
-                    if (m3eEnabled) Color.Transparent else MaterialTheme.colorScheme.surface,
-                    RoundedCornerShape(if (m3eEnabled) 16.dp else 28.dp)
+                .then(
+                    if (liquidGlass) {
+                        Modifier.liquidGlassSurface(
+                            cornerRadius = cardRadius,
+                            blurRadius = 24.dp,
+                            enableLens = false
+                        )
+                    } else {
+                        Modifier
+                            .background(
+                                if (m3eEnabled) Color.Transparent else MaterialTheme.colorScheme.surface,
+                                RoundedCornerShape(if (m3eEnabled) 16.dp else 28.dp)
+                            )
+                            .clip(RoundedCornerShape(if (m3eEnabled) 16.dp else 28.dp))
+                    }
                 )
-                .clip(RoundedCornerShape(if (m3eEnabled) 16.dp else 28.dp))
         ) {
             StyledListItemContent(
                 name = name,
@@ -177,10 +192,15 @@ private fun StyledListItemContent(
     trailingContent: (@Composable () -> Unit)? = null
 ) {
     val isDarkTheme = isSystemInDarkTheme()
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    val surfaceDimColor = MaterialTheme.colorScheme.surfaceDim
-    var backgroundColor by remember { mutableStateOf(surfaceColor) }
-    val animatedBackgroundColor by animateColorAsState(targetValue = backgroundColor, animationSpec = tween(durationMillis = 500))
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val surfaceColor = if (liquidGlass) Color.Transparent else MaterialTheme.colorScheme.surface
+    val surfaceDimColor = if (liquidGlass) {
+        if (isDarkTheme) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
+    } else {
+        MaterialTheme.colorScheme.surfaceDim
+    }
+    var backgroundColor by remember(surfaceColor) { mutableStateOf(surfaceColor) }
+    val animatedBackgroundColor by animateColorAsState(targetValue = backgroundColor, animationSpec = tween(durationMillis = 300), label = "item_bg")
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
@@ -314,8 +334,10 @@ private fun StyledListItemContent(
                 }
                 if (index+1 != count) {
                     HorizontalDivider(
-                        thickness = 1.dp,
-                        color = Color(0x40888888),
+                        thickness = 0.75.dp,
+                        color = if (liquidGlass) {
+                            if (isDarkTheme) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+                        } else Color(0x40888888),
                         modifier = Modifier
                             .padding(start = if (leadingContent != null) 12.dp else 0.dp)
                     )
@@ -388,20 +410,36 @@ private fun StyledListItemContent(
                         )
                     },
                     verticalAlignment = Alignment.CenterVertically,
-                    colors = if (onClick == null) {
-                            ListItemDefaults.segmentedColors().run {
-                                copy(
-                                    disabledContentColor = contentColor,
-                                    disabledSupportingContentColor = supportingContentColor,
-                                    disabledTrailingContentColor = trailingContentColor
-                                )
-                            }
-                        } else ListItemDefaults.segmentedColors(),
+                    colors = run {
+                        val base = if (liquidGlass) {
+                            ListItemDefaults.segmentedColors(
+                                containerColor = Color.Transparent,
+                                disabledContainerColor = Color.Transparent
+                            )
+                        } else {
+                            ListItemDefaults.segmentedColors()
+                        }
+                        if (onClick == null) {
+                            base.copy(
+                                disabledContentColor = base.contentColor,
+                                disabledSupportingContentColor = base.supportingContentColor,
+                                disabledTrailingContentColor = base.trailingContentColor
+                            )
+                        } else base
+                    },
                     enabled = onClick != null && enabled,
                     selected = selected ?: false
                 )
                 if (index+1 != count) {
-                    Spacer(modifier = Modifier.height(2.dp))
+                    if (liquidGlass) {
+                        HorizontalDivider(
+                            thickness = 0.75.dp,
+                            color = if (isDarkTheme) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f),
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                    } else {
+                        Spacer(modifier = Modifier.height(2.dp))
+                    }
                 }
             }
         }

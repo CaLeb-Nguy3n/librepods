@@ -102,6 +102,8 @@ import me.kavishdevar.librepods.protocol.BackendIds
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LibrePodsTheme
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.liquidGlassSurface
 import me.kavishdevar.librepods.presentation.viewmodel.AirPodsUiState
 import me.kavishdevar.librepods.presentation.viewmodel.AirPodsViewModel
 import me.kavishdevar.librepods.presentation.viewmodel.demoState
@@ -199,10 +201,24 @@ fun EqualizerScreen(
         Spacer(modifier = Modifier.height(topPadding))
 
         if (!isNativeBackend) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                modifier = Modifier.fillMaxWidth()
+            val liquidGlass = LocalLiquidGlassEnabled.current
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (liquidGlass) {
+                            Modifier.liquidGlassSurface(
+                                cornerRadius = 18.dp,
+                                blurRadius = 18.dp,
+                                tintColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            )
+                        } else {
+                            Modifier.background(
+                                MaterialTheme.colorScheme.secondaryContainer,
+                                RoundedCornerShape(16.dp)
+                            )
+                        }
+                    )
             ) {
                 Text(
                     text = if (fxState.equalizerAttached && fxState.bandCount > 0) {
@@ -211,7 +227,7 @@ fun EqualizerScreen(
                         stringResource(R.string.audiofx_ready_status)
                     },
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = if (liquidGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
@@ -343,11 +359,25 @@ fun EqualizerCard(
 ) {
     val height = 200.dp
     val maxOffset = with(LocalDensity.current) { height.toPx() } / 2
+    val liquidGlass = LocalLiquidGlassEnabled.current
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(28.dp))
+            .then(
+                if (liquidGlass) {
+                    Modifier.liquidGlassSurface(
+                        cornerRadius = 28.dp,
+                        blurRadius = 22.dp,
+                        enableLens = true,
+                        refractionHeight = 14.dp,
+                        refractionAmount = 18.dp,
+                        enableGrain = true
+                    )
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(28.dp))
+                }
+            )
     ) {
         val dashColor = if (isSystemInDarkTheme()) Color(0x80AAAAAA) else Color(0x809D9D9D)
 

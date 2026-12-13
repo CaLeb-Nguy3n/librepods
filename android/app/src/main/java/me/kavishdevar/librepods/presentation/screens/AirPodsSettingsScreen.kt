@@ -130,6 +130,9 @@ import me.kavishdevar.librepods.presentation.components.StyledToggle
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LibrePodsTheme
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.liquidGlassPill
+import me.kavishdevar.librepods.presentation.theme.liquidGlassSurface
 import me.kavishdevar.librepods.presentation.viewmodel.AirPodsUiState
 import me.kavishdevar.librepods.presentation.viewmodel.AirPodsViewModel
 import me.kavishdevar.librepods.presentation.viewmodel.demoState
@@ -607,15 +610,25 @@ fun AirPodsSettingsScreen(
                 item(key = "sw_conv_status") {
                     Spacer(modifier = Modifier.height(10.dp))
                     val speaking = state.micAudioState.isSpeakingDetected
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = if (speaking) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    val liquidGlass = LocalLiquidGlassEnabled.current
+                    val pillModifier = if (liquidGlass) {
+                        Modifier
+                            .fillMaxWidth()
+                            .liquidGlassPill(
+                                cornerRadius = 18.dp,
+                                tintColor = if (speaking) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
+                                } else null
+                            )
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .background(
+                                if (speaking) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                RoundedCornerShape(16.dp)
+                            )
+                    }
+                    Box(modifier = pillModifier) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -634,7 +647,7 @@ fun AirPodsSettingsScreen(
                                 color = if (speaking) {
                                     MaterialTheme.colorScheme.onPrimaryContainer
                                 } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                    MaterialTheme.colorScheme.onSurface
                                 }
                             )
                             Text(
@@ -1200,23 +1213,29 @@ private fun ProtocolStatusBadge(
     protocolName: String,
     chipName: String?
 ) {
+    val liquidGlass = LocalLiquidGlassEnabled.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            shape = RoundedCornerShape(50)
-        ) {
+        val pillModifier = if (liquidGlass) {
+            Modifier.liquidGlassPill(
+                cornerRadius = 24.dp,
+                tintColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+            )
+        } else {
+            Modifier.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(50))
+        }
+        Box(modifier = pillModifier) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
-                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                        .background(Color(0xFF30D158), CircleShape)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 val label = if (!chipName.isNullOrBlank() && !chipName.equals(protocolName, ignoreCase = true)) {
@@ -1227,7 +1246,7 @@ private fun ProtocolStatusBadge(
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    color = if (liquidGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer,
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -1241,6 +1260,7 @@ private fun LiveSensorStatusRow(
     leftInEar: Boolean,
     rightInEar: Boolean
 ) {
+    val liquidGlass = LocalLiquidGlassEnabled.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
@@ -1253,26 +1273,46 @@ private fun LiveSensorStatusRow(
             rightInEar -> "Right In-Ear"
             else -> "Not In-Ear"
         }
-        Surface(
-            color = if (lidOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(50)
+        Box(
+            modifier = if (liquidGlass) {
+                Modifier.liquidGlassSurface(
+                    cornerRadius = 18.dp,
+                    blurRadius = 18.dp,
+                    tintColor = if (lidOpen) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else null
+                )
+            } else {
+                Modifier.background(
+                    if (lidOpen) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    RoundedCornerShape(50)
+                )
+            }
         ) {
             Text(
                 text = lidLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (lidOpen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                color = if (liquidGlass) MaterialTheme.colorScheme.onSurface else if (lidOpen) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
             )
         }
-        Surface(
-            color = if (leftInEar || rightInEar) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-            shape = RoundedCornerShape(50)
+        Box(
+            modifier = if (liquidGlass) {
+                Modifier.liquidGlassSurface(
+                    cornerRadius = 18.dp,
+                    blurRadius = 18.dp,
+                    tintColor = if (leftInEar || rightInEar) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else null
+                )
+            } else {
+                Modifier.background(
+                    if (leftInEar || rightInEar) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    RoundedCornerShape(50)
+                )
+            }
         ) {
             Text(
                 text = earLabel,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (leftInEar || rightInEar) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                color = if (liquidGlass) MaterialTheme.colorScheme.onSurface else if (leftInEar || rightInEar) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
             )
         }
     }
@@ -1282,10 +1322,21 @@ private fun LiveSensorStatusRow(
 private fun NonRootModeBanner(
     onDismiss: () -> Unit
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.fillMaxWidth()
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (liquidGlass) {
+                    Modifier.liquidGlassSurface(
+                        cornerRadius = 22.dp,
+                        blurRadius = 22.dp,
+                        tintColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                    )
+                } else {
+                    Modifier.background(MaterialTheme.colorScheme.tertiaryContainer, RoundedCornerShape(20.dp))
+                }
+            )
     ) {
         Row(
             modifier = Modifier
@@ -1298,19 +1349,19 @@ private fun NonRootModeBanner(
                     text = stringResource(R.string.non_root_banner_title),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                    color = if (liquidGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onTertiaryContainer
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = stringResource(R.string.non_root_banner_body),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                    color = (if (liquidGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onTertiaryContainer).copy(alpha = 0.80f)
                 )
             }
             TextButton(onClick = onDismiss) {
                 Text(
                     text = stringResource(R.string.dismiss),
-                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                    color = if (liquidGlass) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onTertiaryContainer
                 )
             }
         }

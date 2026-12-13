@@ -62,9 +62,10 @@ private val AppleLightColorScheme = lightColorScheme(
 fun LibrePodsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     m3eEnabled: Boolean = false,
+    liquidGlassEnabled: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when {
+    val baseColorScheme = when {
         m3eEnabled -> {
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
@@ -73,10 +74,23 @@ fun LibrePodsTheme(
         else -> AppleLightColorScheme
     }
 
+    val colorScheme = if (liquidGlassEnabled) {
+        baseColorScheme.copy(
+            surfaceContainer = Color.Transparent,
+            background = Color.Transparent
+        )
+    } else {
+        baseColorScheme
+    }
+
+    val reducedEffects = rememberIsBatterySaverActive()
+
     CompositionLocalProvider(
         LocalDesignSystem provides
             if (m3eEnabled) DesignSystem.Material
-            else DesignSystem.Apple
+            else DesignSystem.Apple,
+        LocalLiquidGlassEnabled provides liquidGlassEnabled,
+        LocalLiquidGlassReduced provides reducedEffects
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,

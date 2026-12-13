@@ -78,6 +78,9 @@ import me.kavishdevar.librepods.data.NoiseControlMode
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LibrePodsTheme
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.liquidGlassPill
+import me.kavishdevar.librepods.presentation.theme.liquidGlassSurface
 import me.kavishdevar.librepods.presentation.theme.sectionHeader
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.math.roundToInt
@@ -93,6 +96,8 @@ fun NoiseControlSettings(
     showAdaptive: Boolean = true,
     showNoiseCancellation: Boolean = true
 ) {
+    val liquidGlass = LocalLiquidGlassEnabled.current
+    val isDark = isSystemInDarkTheme()
     when (LocalDesignSystem.current) {
         DesignSystem.Material -> {
             val options = buildList {
@@ -151,7 +156,22 @@ fun NoiseControlSettings(
                     )
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (liquidGlass) {
+                                Modifier
+                                    .liquidGlassSurface(
+                                        cornerRadius = 28.dp,
+                                        blurRadius = 22.dp,
+                                        enableLens = true,
+                                        refractionHeight = 14.dp,
+                                        refractionAmount = 18.dp,
+                                        enableGrain = true
+                                    )
+                                    .padding(10.dp)
+                            } else Modifier
+                        ),
                     horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                 ) {
                     options.forEachIndexed { index, (mode, labelRes, iconRes) ->
@@ -172,8 +192,16 @@ fun NoiseControlSettings(
                                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                                 },
-                                colors = ToggleButtonDefaults.toggleButtonColors()
-                                    .copy(containerColor = MaterialTheme.colorScheme.surface),
+                                colors = if (liquidGlass) {
+                                    ToggleButtonDefaults.toggleButtonColors(
+                                        containerColor = if (isDark) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.04f),
+                                        checkedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (isDark) 0.34f else 0.22f),
+                                        checkedContentColor = if (isDark) Color.White else MaterialTheme.colorScheme.primary
+                                    )
+                                } else {
+                                    ToggleButtonDefaults.toggleButtonColors()
+                                        .copy(containerColor = MaterialTheme.colorScheme.surface)
+                                },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(
@@ -256,7 +284,7 @@ fun NoiseControlSettings(
 
             Box(
                 modifier = Modifier
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .background(if (liquidGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer)
                     .padding(horizontal = 16.dp)
                     .padding(top = 4.dp, bottom = 4.dp)
             ) {
@@ -317,7 +345,17 @@ fun NoiseControlSettings(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(60.dp)
-                            .background(backgroundColor, RoundedCornerShape(28.dp))
+                            .then(
+                                if (liquidGlass) {
+                                    Modifier.liquidGlassSurface(
+                                        cornerRadius = 30.dp,
+                                        blurRadius = 22.dp,
+                                        enableLens = false
+                                    )
+                                } else {
+                                    Modifier.background(backgroundColor, RoundedCornerShape(28.dp))
+                                }
+                            )
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth()
@@ -410,7 +448,20 @@ fun NoiseControlSettings(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(3.dp)
-                                    .background(selectedBackground, RoundedCornerShape(26.dp))
+                                    .then(
+                                        if (liquidGlass) {
+                                            Modifier.liquidGlassPill(
+                                                cornerRadius = 26.dp,
+                                                tintColor = if (isDarkTheme) {
+                                                    Color.White.copy(alpha = 0.22f)
+                                                } else {
+                                                    Color.White.copy(alpha = 0.84f)
+                                                }
+                                            )
+                                        } else {
+                                            Modifier.background(selectedBackground, RoundedCornerShape(26.dp))
+                                        }
+                                    )
                             )
                         }
 

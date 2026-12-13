@@ -50,6 +50,8 @@ import me.kavishdevar.librepods.data.Battery
 import me.kavishdevar.librepods.data.BatteryComponent
 import me.kavishdevar.librepods.data.BatteryStatus
 import me.kavishdevar.librepods.presentation.theme.LibrePodsTheme
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.liquidGlassSurface
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 @Composable
@@ -67,9 +69,25 @@ fun BatteryView(
     val caseLevel = case?.level ?: 0
 
     val isSingleDisplay = left?.status == right?.status && (leftLevel - rightLevel) in -3..3
+    val liquidGlass = LocalLiquidGlassEnabled.current
 
     Box(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (liquidGlass) {
+                    Modifier
+                        .liquidGlassSurface(
+                            cornerRadius = 32.dp,
+                            blurRadius = 22.dp,
+                            enableLens = true,
+                            refractionHeight = 16.dp,
+                            refractionAmount = 20.dp,
+                            enableGrain = true
+                        )
+                        .padding(horizontal = 16.dp, vertical = 20.dp)
+                } else Modifier
+            ),
         contentAlignment = Alignment.Center
     ) {
         Row(

@@ -98,6 +98,8 @@ import me.kavishdevar.librepods.R
 import me.kavishdevar.librepods.presentation.theme.DesignSystem
 import me.kavishdevar.librepods.presentation.theme.LibrePodsTheme
 import me.kavishdevar.librepods.presentation.theme.LocalDesignSystem
+import me.kavishdevar.librepods.presentation.theme.LocalLiquidGlassEnabled
+import me.kavishdevar.librepods.presentation.theme.liquidGlassSurface
 import me.kavishdevar.librepods.utils.inspectDragGestures
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -233,6 +235,7 @@ fun StyledSlider(
     index: Int = 0,
     count: Int = 1
 ) {
+    val liquidGlass = LocalLiquidGlassEnabled.current
     when (LocalDesignSystem.current) {
         DesignSystem.Material -> {
             val defaultShape = when {
@@ -275,7 +278,24 @@ fun StyledSlider(
                     ),
                     onClick = {},
                     enabled = enabled,
-                    modifier = Modifier.heightIn(min = 58.dp),
+                    colors = if (liquidGlass) {
+                        ListItemDefaults.segmentedColors(
+                            containerColor = Color.Transparent,
+                            disabledContainerColor = Color.Transparent
+                        )
+                    } else {
+                        ListItemDefaults.segmentedColors()
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 58.dp)
+                        .then(
+                            if (liquidGlass && independent) {
+                                Modifier.liquidGlassSurface(
+                                    cornerRadius = 24.dp,
+                                    blurRadius = 24.dp
+                                )
+                            } else Modifier
+                        ),
                     content = {
                         Column(
                             modifier = Modifier.fillMaxWidth()
@@ -717,7 +737,16 @@ fun StyledSlider(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(backgroundColor, RoundedCornerShape(28.dp))
+                            .then(
+                                if (liquidGlass) {
+                                    Modifier.liquidGlassSurface(
+                                        cornerRadius = 28.dp,
+                                        blurRadius = 24.dp
+                                    )
+                                } else {
+                                    Modifier.background(backgroundColor, RoundedCornerShape(28.dp))
+                                }
+                            )
                             .padding(horizontal = 8.dp, vertical = 0.dp)
                             .heightIn(min = 58.dp),
                         contentAlignment = Alignment.Center

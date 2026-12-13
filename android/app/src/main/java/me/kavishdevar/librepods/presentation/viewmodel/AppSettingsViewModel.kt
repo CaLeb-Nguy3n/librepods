@@ -41,6 +41,7 @@ data class AppSettingsUiState(
     val showIslandPopup: Boolean = true,
     val timeUntilFOSSPremiumExpiry: Long = 0L,
     val m3eEnabled: Boolean = false,
+    val liquidGlassEnabled: Boolean = true,
     val protocolMode: ProtocolMode = ProtocolMode.AUTO
 )
 
@@ -157,6 +158,7 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
                 showBottomSheetPopup = sharedPreferences.getBoolean("show_bottom_sheet_popup", true),
                 showIslandPopup = sharedPreferences.getBoolean("show_island_popup", true),
                 m3eEnabled = sharedPreferences.getBoolean("m3e_enabled", true),
+                liquidGlassEnabled = sharedPreferences.getBoolean("liquid_glass_enabled", true),
                 protocolMode = ProtocolMode.fromPrefValue(
                     sharedPreferences.getString(
                         ProtocolManager.PREF_PROTOCOL_MODE,
@@ -266,6 +268,11 @@ class AppSettingsViewModel(application: Application) : AndroidViewModel(applicat
     fun setm3eEnabled(enabled: Boolean) {
         sharedPreferences.edit { putBoolean("m3e_enabled", enabled) }
         _uiState.update { it.copy(m3eEnabled = enabled) }
+    }
+
+    fun setLiquidGlassEnabled(enabled: Boolean) {
+        sharedPreferences.edit { putBoolean("liquid_glass_enabled", enabled) }
+        _uiState.update { it.copy(liquidGlassEnabled = enabled) }
     }
 
     fun setProtocolMode(mode: ProtocolMode) {
